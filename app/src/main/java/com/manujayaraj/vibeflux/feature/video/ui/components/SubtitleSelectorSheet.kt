@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,22 +31,28 @@ import java.util.Locale
 fun SubtitleSelectorSheet(
     tracks: List<SubtitleTrackInfo>,
     currentOffset: Long,
+    fontSizeSp: Float = 18f,
+    textColorInt: Int = android.graphics.Color.WHITE,
+    bgOpacity: Float = 0.6f,
     onDismiss: () -> Unit,
     onSelect: (SubtitleTrackInfo) -> Unit,
     onDisable: () -> Unit,
     onSearchOnline: () -> Unit,
     onLoadLocal: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
-    onResetOffset: () -> Unit
+    onResetOffset: () -> Unit,
+    onFontSizeChange: (Float) -> Unit = {},
+    onTextColorChange: (Int) -> Unit = {},
+    onBgOpacityChange: (Float) -> Unit = {}
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .widthIn(max = 420.dp)
-                .heightIn(max = 460.dp),
+                .heightIn(max = 560.dp),
             shape = RoundedCornerShape(20.dp),
-            color = GlassSheetBg,
-            border = BorderStroke(1.dp, GlassStroke)
+            color = ObsidianSurface,
+            border = BorderStroke(1.dp, ObsidianOutline)
         ) {
             Column(
                 modifier = Modifier
@@ -60,7 +66,7 @@ fun SubtitleSelectorSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Subtitles, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Subtitles",
@@ -77,7 +83,7 @@ fun SubtitleSelectorSheet(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onLoadLocal, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Load Local", tint = AccentPurple, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "Load Local", tint = AccentPurple, modifier = Modifier.size(18.dp))
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Surface(
@@ -90,14 +96,14 @@ fun SubtitleSelectorSheet(
                                 modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.Black, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Online", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             }
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -107,8 +113,8 @@ fun SubtitleSelectorSheet(
                 // Compact Subtitle Sync Adjuster HUD
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = GlassCardBg,
-                    border = BorderStroke(1.dp, GlassStroke.copy(alpha = 0.5f)),
+                    color = ObsidianSurfaceVariant,
+                    border = BorderStroke(1.dp, ObsidianOutline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -128,7 +134,7 @@ fun SubtitleSelectorSheet(
                                 modifier = Modifier.size(26.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Remove, contentDescription = "-50ms", tint = TextPrimary, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.Remove, contentDescription = "-50ms", tint = TextPrimary, modifier = Modifier.size(14.dp))
                                 }
                             }
 
@@ -147,7 +153,7 @@ fun SubtitleSelectorSheet(
                                 modifier = Modifier.size(26.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Add, contentDescription = "+50ms", tint = TextPrimary, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.Add, contentDescription = "+50ms", tint = TextPrimary, modifier = Modifier.size(14.dp))
                                 }
                             }
 
@@ -169,6 +175,105 @@ fun SubtitleSelectorSheet(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                HorizontalDivider(color = ObsidianOutline)
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Subtitle Style Section
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ObsidianSurfaceVariant,
+                    border = BorderStroke(1.dp, ObsidianOutline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Subtitle Style", style = MaterialTheme.typography.labelMedium, color = ObsidianPrimary, fontWeight = FontWeight.SemiBold)
+                            Text("${fontSizeSp.toInt()}sp • ${(bgOpacity * 100).toInt()}% bg", style = MaterialTheme.typography.labelSmall, color = ObsidianOnSurfaceVariant)
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Size", fontSize = 11.sp, color = ObsidianOnSurfaceVariant)
+                            Slider(
+                                value = fontSizeSp,
+                                onValueChange = onFontSizeChange,
+                                valueRange = 12f..32f,
+                                modifier = Modifier.weight(1f),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = ObsidianPrimary,
+                                    activeTrackColor = ObsidianPrimary,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                                )
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Bg", fontSize = 11.sp, color = ObsidianOnSurfaceVariant)
+                            Slider(
+                                value = bgOpacity,
+                                onValueChange = onBgOpacityChange,
+                                valueRange = 0f..1f,
+                                modifier = Modifier.weight(1f),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = ObsidianPrimary,
+                                    activeTrackColor = ObsidianPrimary,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                                )
+                            )
+                        }
+
+                        val colorPresets = listOf(
+                            "White" to android.graphics.Color.WHITE,
+                            "Cyan" to android.graphics.Color.parseColor("#06B6D4"),
+                            "Yellow" to android.graphics.Color.parseColor("#FACC15"),
+                            "Green" to android.graphics.Color.parseColor("#4ADE80")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            colorPresets.forEach { (label, colorInt) ->
+                                val isColorSelected = textColorInt == colorInt
+                                Surface(
+                                    onClick = { onTextColorChange(colorInt) },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (isColorSelected) ObsidianPrimaryContainer else ObsidianSurface,
+                                    border = BorderStroke(1.dp, if (isColorSelected) ObsidianPrimary else ObsidianOutline),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(colorInt)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 // Compact Tracks List
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -180,7 +285,7 @@ fun SubtitleSelectorSheet(
                             label = "Off / None",
                             subLabel = "Disable subtitles",
                             isSelected = tracks.none { it.isSelected },
-                            icon = Icons.Default.SubtitlesOff,
+                            icon = Icons.Rounded.SubtitlesOff,
                             onClick = onDisable
                         )
                     }
@@ -194,7 +299,7 @@ fun SubtitleSelectorSheet(
                                 label = track.label,
                                 subLabel = formatSubtitleSubLabel(track),
                                 isSelected = track.isSelected,
-                                icon = Icons.Default.Description,
+                                icon = Icons.Rounded.Description,
                                 onClick = { onSelect(track) }
                             )
                         }
@@ -209,7 +314,7 @@ fun SubtitleSelectorSheet(
                                 label = track.label,
                                 subLabel = formatSubtitleSubLabel(track),
                                 isSelected = track.isSelected,
-                                icon = Icons.Default.ClosedCaption,
+                                icon = Icons.Rounded.ClosedCaption,
                                 onClick = { onSelect(track) }
                             )
                         }
@@ -257,8 +362,8 @@ private fun CompactSubtitleItem(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        color = if (isSelected) AccentCyanDim.copy(alpha = 0.25f) else GlassCardBg,
-        border = BorderStroke(1.dp, if (isSelected) AccentCyan.copy(alpha = 0.6f) else GlassStroke.copy(alpha = 0.4f)),
+        color = if (isSelected) ObsidianPrimaryContainer else ObsidianSurfaceVariant,
+        border = BorderStroke(1.dp, if (isSelected) ObsidianPrimary else ObsidianOutline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -295,7 +400,7 @@ private fun CompactSubtitleItem(
             if (isSelected) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
-                    Icons.Default.CheckCircle,
+                    Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = AccentCyan,
                     modifier = Modifier.size(16.dp)

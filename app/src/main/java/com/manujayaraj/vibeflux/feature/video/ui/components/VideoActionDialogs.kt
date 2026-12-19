@@ -9,8 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,7 +52,7 @@ fun RenameVideoDialog(
                         .background(AccentCyanDim, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text("Rename Video", color = TextPrimary, fontWeight = FontWeight.Bold)
@@ -152,7 +152,7 @@ fun MoveVideoFolderPicker(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = AccentCyan)
+                                Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, tint = AccentCyan)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text("Create New Folder", color = AccentCyan, fontWeight = FontWeight.Bold)
                             }
@@ -198,7 +198,7 @@ fun MoveVideoFolderPicker(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = AccentPurple)
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = AccentPurple)
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(".. (Go Back)", color = TextPrimary)
                                 }
@@ -212,7 +212,7 @@ fun MoveVideoFolderPicker(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = AccentCyan)
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = AccentCyan)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(

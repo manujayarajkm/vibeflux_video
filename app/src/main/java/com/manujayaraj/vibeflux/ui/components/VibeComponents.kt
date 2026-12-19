@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -61,7 +61,7 @@ fun VibeSearchBar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(13.dp)),
         placeholder = { Text(placeholder, color = TextSecondary) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AccentCyan) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AccentCyan) },
         shape = RoundedCornerShape(13.dp),
         singleLine = true,
         colors = OutlinedTextFieldDefaults.colors(

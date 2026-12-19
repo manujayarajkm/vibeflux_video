@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">VibeFlux Video</string>
+    <string name="github_repo_url">https://github.com/manujayarajkm/vibeflux_video</string>
 </resources>

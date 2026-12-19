@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -103,21 +103,21 @@ fun VideoContextMenuSheet(
             ) {
                 item {
                     ContextActionItem(
-                        icon = Icons.Default.Edit,
+                        icon = Icons.Rounded.Edit,
                         label = "Rename",
                         onClick = { onDismiss(); onRename() }
                     )
                 }
                 item {
                     ContextActionItem(
-                        icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                        icon = Icons.AutoMirrored.Rounded.DriveFileMove,
                         label = "Move to Folder",
                         onClick = { onDismiss(); onMove() }
                     )
                 }
                 item {
                     ContextActionItem(
-                        icon = Icons.Default.Delete,
+                        icon = Icons.Rounded.Delete,
                         label = "Delete Permanently",
                         labelColor = AccentRed,
                         iconColor = AccentRed,
@@ -126,7 +126,7 @@ fun VideoContextMenuSheet(
                 }
                 item {
                     ContextActionItem(
-                        icon = Icons.Default.Info,
+                        icon = Icons.Rounded.Info,
                         label = "File Info",
                         onClick = { onDismiss(); onInfo() }
                     )

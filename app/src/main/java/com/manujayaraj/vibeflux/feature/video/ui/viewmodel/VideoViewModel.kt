@@ -14,7 +14,7 @@ import com.manujayaraj.vibeflux.feature.video.data.db.VideoDatabase
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFolder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
@@ -35,21 +35,35 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
     val doubleTapSeekSeconds = settingsManager.doubleTapSeekSeconds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 5)
 
+    val isGridView = settingsManager.isGridView
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val recentlyPlayedVideos: StateFlow<List<VideoFile>> = dao.getRecentlyPlayedVideos()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    @OptIn(FlowPreview::class)
-    private val debouncedSearchQuery = _searchQuery
-        .debounce(300L)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
-
     val allFolders: StateFlow<List<VideoFolder>> = combine(
         dao.getUniqueFolders(),
-        debouncedSearchQuery
+        _searchQuery
     ) { folders, query ->
-        if (query.isBlank()) folders
-        else folders.filter { File(it.folderPath).name.contains(query, ignoreCase = true) }
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) folders
+        else folders.filter {
+            it.getSanitizedName().contains(trimmed, ignoreCase = true) ||
+                it.folderPath.contains(trimmed, ignoreCase = true)
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val searchResults: StateFlow<List<VideoFile>> = _searchQuery
+        .flatMapLatest { query ->
+            val trimmed = query.trim()
+            if (trimmed.isBlank()) flowOf(emptyList())
+            else dao.searchVideos(trimmed)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val detectedFolders = dao.getDetectedFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -100,15 +114,22 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleGridView() {
+        viewModelScope.launch {
+            settingsManager.setGridView(!isGridView.value)
+        }
+    }
+
     fun getVideosInFolder(folderPath: String): Flow<List<VideoFile>> {
         return combine(
             dao.getVideosByFolder(folderPath),
-            debouncedSearchQuery
+            _searchQuery
         ) { videos, query ->
-            if (query.isBlank()) videos
-            else videos.filter { 
-                it.displayName.contains(query, ignoreCase = true) || 
-                it.folderPath.contains(query, ignoreCase = true) 
+            val trimmed = query.trim()
+            if (trimmed.isBlank()) videos
+            else videos.filter {
+                it.displayName.contains(trimmed, ignoreCase = true) ||
+                    it.folderName.contains(trimmed, ignoreCase = true)
             }
         }
     }
@@ -146,6 +167,54 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.IO) {
                 dao.deleteVideo(videoId)
             }
+        }
+    }
+
+    fun deleteVideos(videos: List<VideoFile>) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val uris = videos.map { android.net.Uri.parse(it.uri) }
+                val pendingIntent = MediaStore.createDeleteRequest(
+                    getApplication<Application>().contentResolver,
+                    uris
+                )
+                _pendingIntentSender.emit(pendingIntent.intentSender)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    fun onBatchIntentSenderResult(success: Boolean, videoIds: List<Long>) {
+        if (success && videoIds.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                dao.deleteVideos(videoIds)
+            }
+        }
+    }
+
+    fun moveVideos(videos: List<VideoFile>, destinationFolderPath: String) {
+        videos.forEach { moveVideo(it, destinationFolderPath) }
+    }
+
+    fun excludeFolderPaths(paths: List<String>) {
+        if (paths.isEmpty()) return
+        viewModelScope.launch {
+            paths.distinct().forEach { settingsManager.excludeFolderPath(it) }
+            startStartupScan()
+        }
+    }
+
+    fun markVideosWatched(videos: List<VideoFile>, watched: Boolean) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val timestamp = if (watched) System.currentTimeMillis() else null
+            dao.updateBatchPlaybackProgress(
+                ids = videos.map { it.id },
+                position = 0L,
+                timestamp = timestamp
+            )
         }
     }
 

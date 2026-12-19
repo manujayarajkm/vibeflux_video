@@ -1,11 +1,13 @@
 package com.manujayaraj.vibeflux.feature.video.controller
 
 import android.content.Context
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -50,6 +52,12 @@ enum class DecoderMode(val displayName: String, val badge: String, val descripti
 class VideoPlayerController(private val context: Context) {
 
     private var exoPlayer: ExoPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var currentAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    var audioBoostPercent: Int = 0
+        private set
+    var nightModeEnabled: Boolean = false
+        private set
     var currentDecoderMode: DecoderMode = DecoderMode.AUTO
         private set
 
@@ -142,7 +150,63 @@ class VideoPlayerController(private val context: Context) {
                 playWhenReady = true
                 // Snap to nearest I-frame instead of falling back to pos 0
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                addListener(object : Player.Listener {
+                    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                        attachLoudnessEnhancer(audioSessionId)
+                    }
+                })
+                attachLoudnessEnhancer(audioSessionId)
             }
+    }
+
+    private fun attachLoudnessEnhancer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (currentAudioSessionId == audioSessionId && loudnessEnhancer != null) {
+            updateLoudnessGain()
+            return
+        }
+        releaseLoudnessEnhancer()
+        currentAudioSessionId = audioSessionId
+        runCatching {
+            loudnessEnhancer = LoudnessEnhancer(audioSessionId)
+            updateLoudnessGain()
+        }
+    }
+
+    private fun updateLoudnessGain() {
+        val enhancer = loudnessEnhancer ?: return
+        runCatching {
+            val boostGainMb = ((audioBoostPercent.coerceIn(0, 200) / 200f) * 1500f).toInt()
+            val effectiveGainMb = if (nightModeEnabled) {
+                // Night mode caps peak boost and adds gentle dialogue lift
+                maxOf(boostGainMb, 450).coerceAtMost(750)
+            } else {
+                boostGainMb
+            }
+            val shouldEnable = audioBoostPercent > 0 || nightModeEnabled
+            enhancer.setTargetGain(effectiveGainMb)
+            enhancer.enabled = shouldEnable
+        }
+    }
+
+    fun setAudioEnhancement(boostPercent: Int, nightMode: Boolean) {
+        audioBoostPercent = boostPercent.coerceIn(0, 200)
+        nightModeEnabled = nightMode
+        val sessionId = exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        if (loudnessEnhancer == null && sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId != 0) {
+            attachLoudnessEnhancer(sessionId)
+        } else {
+            updateLoudnessGain()
+        }
+    }
+
+    private fun releaseLoudnessEnhancer() {
+        runCatching {
+            loudnessEnhancer?.enabled = false
+            loudnessEnhancer?.release()
+        }
+        loudnessEnhancer = null
+        currentAudioSessionId = C.AUDIO_SESSION_ID_UNSET
     }
 
     /**
@@ -160,6 +224,7 @@ class VideoPlayerController(private val context: Context) {
         val trackParams = oldPlayer?.trackSelectionParameters
         val playbackParams = oldPlayer?.playbackParameters
 
+        releaseLoudnessEnhancer()
         oldPlayer?.stop()
         oldPlayer?.release()
 
@@ -191,6 +256,7 @@ class VideoPlayerController(private val context: Context) {
      * Releases the player resources.
      */
     fun release() {
+        releaseLoudnessEnhancer()
         exoPlayer?.release()
         exoPlayer = null
     }

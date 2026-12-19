@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,7 +88,7 @@ fun OnlineSubtitleSearchDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextPrimary, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -127,7 +127,7 @@ fun OnlineSubtitleSearchDialog(
                         ),
                         trailingIcon = {
                             IconButton(onClick = { onSearch(query, selectedLanguage) }) {
-                                Icon(Icons.Default.Search, contentDescription = "Search", tint = AccentCyan)
+                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = AccentCyan)
                             }
                         }
                     )
@@ -147,7 +147,7 @@ fun OnlineSubtitleSearchDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(languages[selectedLanguage] ?: "EN", color = AccentCyan, fontWeight = FontWeight.Bold)
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = AccentCyan)
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = AccentCyan)
                             }
                         }
                         DropdownMenu(
@@ -215,7 +215,7 @@ fun OfflineBanner() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(Icons.Default.CloudOff, contentDescription = null, tint = AccentRed, modifier = Modifier.size(64.dp))
+        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = AccentRed, modifier = Modifier.size(64.dp))
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             "No Internet Connection",
@@ -263,7 +263,7 @@ fun OnlineSubtitleItem(
                     VibeBadge(text = subtitle.language.uppercase(), containerColor = AccentCyanDim, contentColor = AccentCyan)
                     if (subtitle.hearingImpaired) {
                         Spacer(modifier = Modifier.width(8.dp))
-                        Icon(Icons.Default.Hearing, contentDescription = "Hearing Impaired", tint = TextTertiary, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Hearing, contentDescription = "Hearing Impaired", tint = TextTertiary, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -285,9 +285,9 @@ fun OnlineSubtitleItem(
                         strokeWidth = 2.dp
                     )
                 } else if (isDownloaded) {
-                    Icon(Icons.Default.Check, contentDescription = "Applied", tint = AccentCyan)
+                    Icon(Icons.Rounded.Check, contentDescription = "Applied", tint = AccentCyan)
                 } else {
-                    Icon(Icons.Default.Download, contentDescription = "Download", tint = AccentCyan)
+                    Icon(Icons.Rounded.Download, contentDescription = "Download", tint = AccentCyan)
                 }
             }
         }

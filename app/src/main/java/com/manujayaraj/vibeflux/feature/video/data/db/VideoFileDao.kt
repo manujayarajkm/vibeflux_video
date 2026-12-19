@@ -26,10 +26,13 @@ interface VideoFileDao {
     @Query("SELECT * FROM video_files WHERE folderPath = :folderPath ORDER BY dateAddedMs DESC")
     fun getVideosByFolder(folderPath: String): Flow<List<VideoFile>>
 
+    @Query("SELECT * FROM video_files WHERE lastPlayedTimestamp IS NOT NULL ORDER BY lastPlayedTimestamp DESC LIMIT 10")
+    fun getRecentlyPlayedVideos(): Flow<List<VideoFile>>
+
     @Query("SELECT * FROM video_files WHERE id = :id LIMIT 1")
     fun getVideoById(id: Long): Flow<VideoFile?>
 
-    @Query("SELECT * FROM video_files WHERE displayName LIKE '%' || :query || '%' OR filePath LIKE '%' || :query || '%'")
+    @Query("SELECT * FROM video_files WHERE displayName LIKE '%' || :query || '%' ORDER BY dateAddedMs DESC")
     fun searchVideos(query: String): Flow<List<VideoFile>>
 
     @Query("UPDATE video_files SET lastPlayedPositionMs = :position, lastPlayedTimestamp = :timestamp WHERE id = :id")
@@ -49,6 +52,12 @@ interface VideoFileDao {
 
     @Query("DELETE FROM video_files WHERE id = :id")
     suspend fun deleteVideo(id: Long)
+
+    @Query("DELETE FROM video_files WHERE id IN (:ids)")
+    suspend fun deleteVideos(ids: List<Long>)
+
+    @Query("UPDATE video_files SET lastPlayedPositionMs = :position, lastPlayedTimestamp = :timestamp WHERE id IN (:ids)")
+    suspend fun updateBatchPlaybackProgress(ids: List<Long>, position: Long, timestamp: Long?)
 
     @Update
     suspend fun updateVideo(video: VideoFile)

@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.manujayaraj.vibeflux.video"
-        minSdk = 33
+        minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
@@ -65,6 +65,7 @@ android {
     buildFeatures {
         compose = true
         viewBinding = true
+        buildConfig = true
     }
 
     lint {
@@ -75,7 +76,6 @@ android {
 }
 
 dependencies {
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.android.material:material:1.12.0")
@@ -107,6 +107,7 @@ dependencies {
     val media3Version = "1.10.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
+    implementation("androidx.media3:media3-ui-compose:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
     implementation("androidx.media3:media3-extractor:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")

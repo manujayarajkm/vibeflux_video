@@ -7,8 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +33,7 @@ import java.io.File
 @Composable
 fun VideoScannerSettingsScreen(
     onBackClick: () -> Unit,
+    onAboutClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: VideoViewModel = viewModel()
 ) {
@@ -49,8 +50,17 @@ fun VideoScannerSettingsScreen(
         topBar = {
             VibeTopBar(
                 title = "Scanner Settings",
-                navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
-                onNavigationClick = onBackClick
+                navigationIcon = Icons.AutoMirrored.Rounded.ArrowBack,
+                onNavigationClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onAboutClick) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = "About",
+                            tint = ObsidianPrimary
+                        )
+                    }
+                }
             )
         }
     ) { padding ->
@@ -105,7 +115,7 @@ fun VideoScannerSettingsScreen(
                                 Text("Paths to ignore during scan", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                             IconButton(onClick = { showExcludeDialog = true }) {
-                                Icon(Icons.Default.Block, contentDescription = "Exclude Folder", tint = AccentRed)
+                                Icon(Icons.Rounded.Block, contentDescription = "Exclude Folder", tint = AccentRed)
                             }
                         }
                         
@@ -129,7 +139,7 @@ fun VideoScannerSettingsScreen(
                             excludedFolders.forEach { path ->
                                 FolderChip(
                                     path = path,
-                                    icon = Icons.Default.FolderOff,
+                                    icon = Icons.Rounded.FolderOff,
                                     tint = AccentRedDim,
                                     onRemove = { viewModel.removeExcludedPath(path) }
                                 )
@@ -232,7 +242,7 @@ fun SectionHeader(title: String) {
 @Composable
 fun FolderChip(
     path: String,
-    icon: ImageVector = Icons.Default.Folder,
+    icon: ImageVector = Icons.Rounded.Folder,
     tint: androidx.compose.ui.graphics.Color = BgCanvas.copy(alpha = 0.5f),
     onRemove: () -> Unit
 ) {
@@ -263,7 +273,7 @@ fun FolderChip(
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
                 Icon(
-                    Icons.Default.Close, 
+                    Icons.Rounded.Close, 
                     contentDescription = "Remove", 
                     tint = TextTertiary, 
                     modifier = Modifier.size(16.dp)
@@ -301,7 +311,7 @@ fun FolderExclusionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.FolderOff, contentDescription = null, tint = AccentRed, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.FolderOff, contentDescription = null, tint = AccentRed, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Exclude Folders",
@@ -311,7 +321,7 @@ fun FolderExclusionDialog(
                         )
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -430,7 +440,7 @@ fun SeekDurationDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.FastForward, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.FastForward, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Seek Duration",
@@ -440,7 +450,7 @@ fun SeekDurationDialog(
                         )
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = TextTertiary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -468,7 +478,7 @@ fun SeekDurationDialog(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        Icons.Default.AvTimer,
+                                        Icons.Rounded.AvTimer,
                                         contentDescription = null,
                                         tint = if (isSelected) AccentCyan else TextSecondary,
                                         modifier = Modifier.size(18.dp)
@@ -483,7 +493,7 @@ fun SeekDurationDialog(
                                 }
                                 if (isSelected) {
                                     Icon(
-                                        Icons.Default.CheckCircle,
+                                        Icons.Rounded.CheckCircle,
                                         contentDescription = null,
                                         tint = AccentCyan,
                                         modifier = Modifier.size(16.dp)

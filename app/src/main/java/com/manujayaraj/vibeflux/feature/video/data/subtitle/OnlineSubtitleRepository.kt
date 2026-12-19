@@ -2,68 +2,103 @@ package com.manujayaraj.vibeflux.feature.video.data.subtitle
 
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+data class ProviderStatus(
+    val provider: String,
+    val resultCount: Int = 0,
+    val error: String? = null,
+    val fromCache: Boolean = false
+)
+
+data class SubtitleSearchOutcome(
+    val subtitles: List<OnlineSubtitle>,
+    val providerStatuses: List<ProviderStatus>
+)
 
 class OnlineSubtitleRepository(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
+    private val queryCache = ConcurrentHashMap<String, SubtitleSearchOutcome>()
 
-    suspend fun searchSubtitles(rawQuery: String, language: String = "en"): Result<List<OnlineSubtitle>> = withContext(Dispatchers.IO) {
+    suspend fun searchSubtitlesWithStatus(
+        rawQuery: String,
+        language: String = "en"
+    ): SubtitleSearchOutcome = withContext(Dispatchers.IO) {
         val sanitized = SubtitleQuerySanitizer.sanitize(rawQuery)
         val queries = listOf(sanitized, rawQuery).distinct().filter { it.isNotBlank() }
+        val cacheKey = "${sanitized.lowercase(Locale.ROOT)}|${language.lowercase(Locale.ROOT)}"
+
+        queryCache[cacheKey]?.let { cached ->
+            return@withContext cached.copy(
+                providerStatuses = cached.providerStatuses.map { it.copy(fromCache = true) }
+            )
+        }
 
         val allResults = mutableListOf<OnlineSubtitle>()
+        val statuses = mutableListOf<ProviderStatus>()
 
         for (query in queries) {
-            // 1. Provider 1: Stremio OpenSubtitles v3 (Powered by Cinemeta catalog - Free, Open, 100% Reliability)
-            val stremioResult = searchStremioOpenSubtitles(query, language)
-            if (stremioResult.isSuccess && stremioResult.getOrNull()?.isNotEmpty() == true) {
-                allResults.addAll(stremioResult.getOrNull().orEmpty())
-            }
+            val providers: List<Pair<String, () -> Result<List<OnlineSubtitle>>>> = listOf(
+                "Stremio" to { searchStremioOpenSubtitles(query, language) },
+                "SubDL" to { searchSubDL(query, language) },
+                "YTS-Subs" to { searchYtsSubtitles(query, language) },
+                "OpenSubtitles" to { searchOpenSubtitlesRest(query, language) }
+            )
 
-            // 2. Provider 2: SubDL Public Search
-            if (allResults.isEmpty()) {
-                val subdlResult = searchSubDL(query, language)
-                if (subdlResult.isSuccess && subdlResult.getOrNull()?.isNotEmpty() == true) {
-                    allResults.addAll(subdlResult.getOrNull().orEmpty())
+            for ((providerName, call) in providers) {
+                if (allResults.isNotEmpty()) break
+                val status = try {
+                    val result = withTimeout(6_000L) {
+                        withContext(Dispatchers.IO) { call() }
+                    }
+                    result.fold(
+                        onSuccess = { list ->
+                            allResults.addAll(list)
+                            ProviderStatus(provider = providerName, resultCount = list.size)
+                        },
+                        onFailure = { err ->
+                            ProviderStatus(provider = providerName, error = err.message ?: "Request failed")
+                        }
+                    )
+                } catch (_: TimeoutCancellationException) {
+                    ProviderStatus(provider = providerName, error = "Timed out after 6s")
+                } catch (e: Exception) {
+                    ProviderStatus(provider = providerName, error = e.message ?: "Unknown error")
                 }
-            }
-
-            // 3. Provider 3: YTS Subtitles
-            if (allResults.isEmpty()) {
-                val ytsResult = searchYtsSubtitles(query, language)
-                if (ytsResult.isSuccess && ytsResult.getOrNull()?.isNotEmpty() == true) {
-                    allResults.addAll(ytsResult.getOrNull().orEmpty())
-                }
-            }
-
-            // 4. Provider 4: OpenSubtitles REST API fallback
-            if (allResults.isEmpty()) {
-                val openSubResult = searchOpenSubtitlesRest(query, language)
-                if (openSubResult.isSuccess && openSubResult.getOrNull()?.isNotEmpty() == true) {
-                    allResults.addAll(openSubResult.getOrNull().orEmpty())
-                }
+                statuses.add(status)
             }
 
             if (allResults.isNotEmpty()) break
         }
 
-        if (allResults.isNotEmpty()) {
-            Result.success(allResults.distinctBy { it.downloadUrl })
-        } else {
-            Result.success(emptyList())
+        val outcome = SubtitleSearchOutcome(
+            subtitles = allResults.distinctBy { it.downloadUrl },
+            providerStatuses = statuses
+        )
+        if (outcome.subtitles.isNotEmpty()) {
+            queryCache[cacheKey] = outcome
         }
+        outcome
+    }
+
+    suspend fun searchSubtitles(rawQuery: String, language: String = "en"): Result<List<OnlineSubtitle>> {
+        val outcome = searchSubtitlesWithStatus(rawQuery, language)
+        return Result.success(outcome.subtitles)
     }
 
     /**

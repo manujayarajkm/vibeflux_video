@@ -1,11 +1,17 @@
 package com.manujayaraj.vibeflux.feature.video.ui
 
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +22,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.manujayaraj.vibeflux.feature.video.ui.screens.AboutScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.FolderVideoListScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.VideoFolderScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.VideoPlayerScreen
@@ -29,10 +36,24 @@ import java.nio.charset.StandardCharsets
 class VideoStudioActivity : ComponentActivity() {
 
     private var directUri by mutableStateOf<Uri?>(null)
+    private var isPlayerActivelyPlaying: Boolean = false
+    private var pipAspectRatio: Rational = Rational(16, 9)
+    private var isBackgroundAudioEnabled: Boolean = false
+    private var onStopPlaybackHandler: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         handleIntent(intent)
 
         setContent {
@@ -49,6 +70,30 @@ class VideoStudioActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !isFinishing &&
+            !isInPictureInPictureMode &&
+            isPlayerActivelyPlaying
+        ) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(pipAspectRatio)
+                .build()
+            runCatching {
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip && !isBackgroundAudioEnabled) {
+            onStopPlaybackHandler?.invoke()
+        }
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -73,7 +118,17 @@ class VideoStudioActivity : ComponentActivity() {
                         folderPath = "external",
                         videoId = -1L,
                         directUri = directUri,
-                        onBack = onDirectFinish
+                        onBack = onDirectFinish,
+                        onPlayerPipStateChanged = { playing, rational ->
+                            isPlayerActivelyPlaying = playing
+                            pipAspectRatio = rational
+                        },
+                        onBackgroundAudioChanged = { enabled ->
+                            isBackgroundAudioEnabled = enabled
+                        },
+                        onRegisterStopPlayback = { handler ->
+                            onStopPlaybackHandler = handler
+                        }
                     )
                 }
             }
@@ -84,6 +139,10 @@ class VideoStudioActivity : ComponentActivity() {
                     onFolderClick = { path ->
                         val encodedPath = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
                         navController.navigate("videos/$encodedPath")
+                    },
+                    onVideoClick = { video ->
+                        val encodedFolder = URLEncoder.encode(video.folderPath, StandardCharsets.UTF_8.toString())
+                        navController.navigate("player/$encodedFolder/${video.id}?startFromBeginning=false")
                     },
                     onSettingsClick = {
                         navController.navigate("settings")
@@ -130,14 +189,31 @@ class VideoStudioActivity : ComponentActivity() {
                     folderPath = folderPath,
                     videoId = videoId,
                     startFromBeginning = startFromBeginning,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onPlayerPipStateChanged = { playing, rational ->
+                        isPlayerActivelyPlaying = playing
+                        pipAspectRatio = rational
+                    },
+                    onBackgroundAudioChanged = { enabled ->
+                        isBackgroundAudioEnabled = enabled
+                    },
+                    onRegisterStopPlayback = { handler ->
+                        onStopPlaybackHandler = handler
+                    }
                 )
             }
 
             composable("settings") {
                 VideoScannerSettingsScreen(
                     onBackClick = { navController.popBackStack() },
+                    onAboutClick = { navController.navigate("about") },
                     viewModel = viewModel
+                )
+            }
+
+            composable("about") {
+                AboutScreen(
+                    onBackClick = { navController.popBackStack() }
                 )
             }
         }

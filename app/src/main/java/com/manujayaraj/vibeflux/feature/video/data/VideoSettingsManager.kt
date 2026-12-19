@@ -15,6 +15,14 @@ class VideoSettingsManager(private val context: Context) {
         val SCAN_HIDDEN_AND_NO_MEDIA = booleanPreferencesKey("scan_hidden_no_media")
         val EXCLUDED_FOLDER_PATHS = stringSetPreferencesKey("excluded_folder_paths")
         val DOUBLE_TAP_SEEK_SECONDS = intPreferencesKey("double_tap_seek_seconds")
+        val BACKGROUND_AUDIO_ENABLED = booleanPreferencesKey("background_audio_enabled")
+        val AUDIO_BOOST_PERCENT = intPreferencesKey("audio_boost_percent")
+        val NIGHT_MODE_ENABLED = booleanPreferencesKey("night_mode_enabled")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
+        val IS_GRID_VIEW = booleanPreferencesKey("is_grid_view")
+        val SUBTITLE_FONT_SIZE_SP = floatPreferencesKey("subtitle_font_size_sp")
+        val SUBTITLE_TEXT_COLOR = intPreferencesKey("subtitle_text_color")
+        val SUBTITLE_BG_OPACITY = floatPreferencesKey("subtitle_bg_opacity")
     }
 
     val scanHiddenAndNoMedia: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -27,6 +35,38 @@ class VideoSettingsManager(private val context: Context) {
 
     val doubleTapSeekSeconds: Flow<Int> = context.dataStore.data.map { preferences ->
         preferences[DOUBLE_TAP_SEEK_SECONDS] ?: 5
+    }
+
+    val backgroundAudioEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[BACKGROUND_AUDIO_ENABLED] ?: true
+    }
+
+    val audioBoostPercent: Flow<Int> = context.dataStore.data.map { preferences ->
+        (preferences[AUDIO_BOOST_PERCENT] ?: 0).coerceIn(0, 200)
+    }
+
+    val nightModeEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[NIGHT_MODE_ENABLED] ?: false
+    }
+
+    val amoledBlack: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[AMOLED_BLACK] ?: false
+    }
+
+    val isGridView: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[IS_GRID_VIEW] ?: false
+    }
+
+    val subtitleFontSizeSp: Flow<Float> = context.dataStore.data.map { preferences ->
+        (preferences[SUBTITLE_FONT_SIZE_SP] ?: 18f).coerceIn(12f, 32f)
+    }
+
+    val subtitleTextColor: Flow<Int> = context.dataStore.data.map { preferences ->
+        preferences[SUBTITLE_TEXT_COLOR] ?: android.graphics.Color.WHITE
+    }
+
+    val subtitleBgOpacity: Flow<Float> = context.dataStore.data.map { preferences ->
+        (preferences[SUBTITLE_BG_OPACITY] ?: 0.6f).coerceIn(0f, 1f)
     }
 
     suspend fun setScanHidden(enabled: Boolean) {
@@ -52,6 +92,54 @@ class VideoSettingsManager(private val context: Context) {
     suspend fun setDoubleTapSeek(seconds: Int) {
         context.dataStore.edit { preferences ->
             preferences[DOUBLE_TAP_SEEK_SECONDS] = seconds
+        }
+    }
+
+    suspend fun setBackgroundAudioEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[BACKGROUND_AUDIO_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAudioBoostPercent(percent: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[AUDIO_BOOST_PERCENT] = percent.coerceIn(0, 200)
+        }
+    }
+
+    suspend fun setNightModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[NIGHT_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAmoledBlack(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[AMOLED_BLACK] = enabled
+        }
+    }
+
+    suspend fun setGridView(isGrid: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[IS_GRID_VIEW] = isGrid
+        }
+    }
+
+    suspend fun setSubtitleFontSizeSp(sizeSp: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[SUBTITLE_FONT_SIZE_SP] = sizeSp.coerceIn(12f, 32f)
+        }
+    }
+
+    suspend fun setSubtitleTextColor(color: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[SUBTITLE_TEXT_COLOR] = color
+        }
+    }
+
+    suspend fun setSubtitleBgOpacity(opacity: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[SUBTITLE_BG_OPACITY] = opacity.coerceIn(0f, 1f)
         }
     }
 }

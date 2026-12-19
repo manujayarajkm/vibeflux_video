@@ -1,30 +1,44 @@
 package com.manujayaraj.vibeflux.feature.video.ui.viewmodel
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaItem.SubtitleConfiguration
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import com.manujayaraj.vibeflux.feature.video.controller.DecoderMode
+import com.manujayaraj.vibeflux.feature.video.controller.SeekThumbnailProvider
 import com.manujayaraj.vibeflux.feature.video.controller.VideoPlayerController
 import com.manujayaraj.vibeflux.feature.video.data.VideoMediaScannerRepository
-import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitle
-import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitleRepository
-import com.manujayaraj.vibeflux.feature.video.data.subtitle.SubtitleDownloader
+import com.manujayaraj.vibeflux.feature.video.data.VideoSettingsManager
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoDatabase
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
+import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitle
+import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitleRepository
+import com.manujayaraj.vibeflux.feature.video.data.subtitle.ProviderStatus
+import com.manujayaraj.vibeflux.feature.video.data.subtitle.SubtitleDownloader
+import com.manujayaraj.vibeflux.feature.video.service.VideoPlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -73,9 +87,40 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private val database = VideoDatabase.getDatabase(application)
     private val dao = database.videoFileDao()
-    private val repository = VideoMediaScannerRepository(application, dao, com.manujayaraj.vibeflux.feature.video.data.VideoSettingsManager(application))
+    private val settingsManager = VideoSettingsManager(application)
+    private val repository = VideoMediaScannerRepository(application, dao, settingsManager)
     private val subtitleRepository = OnlineSubtitleRepository()
     private val subtitleDownloader = SubtitleDownloader()
+    private val sidecarHelper = VideoPlayerController(application)
+    private val seekThumbnailProvider = SeekThumbnailProvider(application)
+
+    val backgroundAudioEnabled: StateFlow<Boolean> = settingsManager.backgroundAudioEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val audioBoostPercent: StateFlow<Int> = settingsManager.audioBoostPercent
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val nightModeEnabled: StateFlow<Boolean> = settingsManager.nightModeEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val subtitleFontSizeSp: StateFlow<Float> = settingsManager.subtitleFontSizeSp
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 18f)
+
+    val subtitleTextColor: StateFlow<Int> = settingsManager.subtitleTextColor
+        .stateIn(viewModelScope, SharingStarted.Eagerly, android.graphics.Color.WHITE)
+
+    val subtitleBgOpacity: StateFlow<Float> = settingsManager.subtitleBgOpacity
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0.6f)
+
+    private val _providerStatuses = MutableStateFlow<List<ProviderStatus>>(emptyList())
+    val providerStatuses: StateFlow<List<ProviderStatus>> = _providerStatuses.asStateFlow()
+
+    private val _mediaController = MutableStateFlow<MediaController?>(null)
+    val mediaController: StateFlow<MediaController?> = _mediaController.asStateFlow()
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingPlayerAction: ((MediaController) -> Unit)? = null
+    private var listenerAttachedPlayer: Player? = null
 
     private val _playlist = MutableStateFlow<List<VideoFile>>(emptyList())
     val playlist: StateFlow<List<VideoFile>> = _playlist.asStateFlow()
@@ -107,16 +152,120 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _resumePositionEvent = MutableStateFlow<Long?>(null)
     val resumePositionEvent: StateFlow<Long?> = _resumePositionEvent.asStateFlow()
 
-    private var player: ExoPlayer? = null
-    private var controller: VideoPlayerController? = null
+    private var player: Player? = null
 
-    fun initExternalUri(uri: Uri, controller: VideoPlayerController) {
-        this.controller = controller
-        val player = controller.getPlayer(_decoderMode.value)
-        this.player = player
+    init {
+        connectToService()
+    }
 
-        setupPlayerListener(player)
+    private fun connectToService() {
+        val context = getApplication<Application>()
+        val sessionToken = SessionToken(context, ComponentName(context, VideoPlaybackService::class.java))
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            runCatching { future.get() }.onSuccess { controller ->
+                _mediaController.value = controller
+                player = controller
+                setupPlayerListener(controller)
+                syncAudioEnhancementToService(audioBoostPercent.value, nightModeEnabled.value)
+                pendingPlayerAction?.invoke(controller)
+                pendingPlayerAction = null
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
 
+    private fun withController(action: (MediaController) -> Unit) {
+        val current = _mediaController.value
+        if (current != null) {
+            action(current)
+        } else {
+            pendingPlayerAction = action
+        }
+    }
+
+    fun setBackgroundAudioEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsManager.setBackgroundAudioEnabled(enabled)
+        }
+    }
+
+    fun setAudioBoostPercent(percent: Int) {
+        val clamped = percent.coerceIn(0, 200)
+        syncAudioEnhancementToService(clamped, nightModeEnabled.value)
+        viewModelScope.launch {
+            settingsManager.setAudioBoostPercent(clamped)
+        }
+    }
+
+    fun setNightModeEnabled(enabled: Boolean) {
+        syncAudioEnhancementToService(audioBoostPercent.value, enabled)
+        viewModelScope.launch {
+            settingsManager.setNightModeEnabled(enabled)
+        }
+    }
+
+    fun setSubtitleFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch { settingsManager.setSubtitleFontSizeSp(sizeSp) }
+    }
+
+    fun setSubtitleTextColor(color: Int) {
+        viewModelScope.launch { settingsManager.setSubtitleTextColor(color) }
+    }
+
+    fun setSubtitleBgOpacity(opacity: Float) {
+        viewModelScope.launch { settingsManager.setSubtitleBgOpacity(opacity) }
+    }
+
+    private fun syncAudioEnhancementToService(boostPercent: Int, nightMode: Boolean) {
+        _mediaController.value?.sendCustomCommand(
+            SessionCommand(VideoPlaybackService.ACTION_SET_AUDIO_ENHANCEMENT, Bundle.EMPTY),
+            Bundle().apply {
+                putInt(VideoPlaybackService.EXTRA_BOOST_PERCENT, boostPercent)
+                putBoolean(VideoPlaybackService.EXTRA_NIGHT_MODE, nightMode)
+            }
+        )
+    }
+
+    fun onLifecyclePause(isInPiPMode: Boolean) {
+        val currentPos = player?.currentPosition ?: 0L
+        _currentVideo.value?.let { saveProgress(it.id, currentPos) }
+        if (!isInPiPMode && !backgroundAudioEnabled.value) {
+            player?.pause()
+        }
+    }
+
+    fun pauseAndStopPlayback() {
+        val activePlayer = player ?: _mediaController.value
+        val currentPos = activePlayer?.currentPosition ?: 0L
+        _currentVideo.value?.let { saveProgress(it.id, currentPos) }
+        activePlayer?.let {
+            it.pause()
+            it.stop()
+        }
+    }
+
+    fun stopAndClearPlayback() {
+        val activePlayer = player ?: _mediaController.value
+        val currentPos = activePlayer?.currentPosition ?: 0L
+        _currentVideo.value?.let { saveProgress(it.id, currentPos) }
+        activePlayer?.let {
+            it.pause()
+            it.stop()
+            it.clearMediaItems()
+        }
+        val context = getApplication<Application>()
+        context.stopService(Intent(context, VideoPlaybackService::class.java))
+        seekThumbnailProvider.release()
+    }
+
+    fun getCachedSeekThumbnail(positionMs: Long): Bitmap? =
+        seekThumbnailProvider.getCachedThumbnail(positionMs)
+
+    suspend fun loadSeekThumbnail(positionMs: Long): Bitmap? =
+        seekThumbnailProvider.getThumbnail(positionMs)
+
+    fun initExternalUri(uri: Uri) {
         viewModelScope.launch {
             val context = getApplication<Application>()
             var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
@@ -143,7 +292,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
             val videoFileOnDisk = if (filePath.isNotBlank()) File(filePath) else null
             val sidecarSubs = if (videoFileOnDisk != null && videoFileOnDisk.exists()) {
-                controller.detectSidecarSubtitles(videoFileOnDisk)
+                sidecarHelper.detectSidecarSubtitles(videoFileOnDisk)
             } else emptyList()
 
             val mimeType = mimeTypeForExtension(displayName) ?: context.contentResolver.getType(uri)
@@ -151,6 +300,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             val mediaItem = MediaItem.Builder()
                 .setUri(uri)
                 .setMediaId(uri.toString())
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(displayName).build())
                 .setSubtitleConfigurations(sidecarSubs)
                 .apply {
                     if (mimeType != null) setMimeType(mimeType)
@@ -172,43 +322,34 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
             _currentVideo.value = virtualVideo
             _playlist.value = listOf(virtualVideo)
+            seekThumbnailProvider.setDataSource(uri)
 
-            player.setMediaItem(mediaItem, 0L)
-            player.prepare()
-            player.play()
+            withController { activePlayer ->
+                activePlayer.setMediaItem(mediaItem, 0L)
+                activePlayer.prepare()
+                activePlayer.play()
+            }
         }
     }
 
     fun initPlaylist(
         folderPath: String,
         initialVideoId: Long,
-        controller: VideoPlayerController,
         startFromBeginning: Boolean = false
     ) {
-        this.controller = controller
-        val player = controller.getPlayer(_decoderMode.value)
-        this.player = player
-
-        // Register listener BEFORE prepare() so initial onTracksChanged is not missed
-        setupPlayerListener(player)
-
         viewModelScope.launch {
-            // =========================================================================
-            // STAGE 1: Instant Single-Item Preparation (< 2ms)
-            // Starts decoding and playing the targeted video immediately without
-            // waiting for folder-wide disk scans or playlist queries.
-            // =========================================================================
             val initialVideo = withContext(Dispatchers.IO) {
                 dao.getVideoById(initialVideoId).first()
             }
 
             val initialMediaItem = initialVideo?.let { video ->
                 val videoFile = File(video.filePath)
-                val sidecarSubs = controller.detectSidecarSubtitles(videoFile)
+                val sidecarSubs = sidecarHelper.detectSidecarSubtitles(videoFile)
                 val fileUri = Uri.fromFile(videoFile)
                 val builder = MediaItem.Builder()
                     .setUri(fileUri)
                     .setMediaId(video.uri)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(video.displayName).build())
                     .setSubtitleConfigurations(sidecarSubs)
                 mimeTypeForExtension(video.filePath)?.let { mime ->
                     builder.setMimeType(mime)
@@ -220,8 +361,14 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             if (initialVideo != null && initialMediaItem != null) {
                 _currentVideo.value = initialVideo
                 _playlist.value = listOf(initialVideo)
+                seekThumbnailProvider.setDataSource(Uri.fromFile(File(initialVideo.filePath)))
 
-                resumePosition = if (!startFromBeginning && initialVideo.isEligibleForResume()) {
+                val isEligibleForResume = !startFromBeginning &&
+                    initialVideo.durationMs > 0L &&
+                    initialVideo.lastPlayedPositionMs > 5_000L &&
+                    initialVideo.lastPlayedPositionMs < (initialVideo.durationMs * 95L) / 100L
+
+                resumePosition = if (isEligibleForResume) {
                     _resumePositionEvent.value = initialVideo.lastPlayedPositionMs
                     initialVideo.lastPlayedPositionMs
                 } else {
@@ -231,16 +378,13 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     0L
                 }
 
-                player.setMediaItem(initialMediaItem, resumePosition)
-                player.prepare()
-                player.play()
+                withController { activePlayer ->
+                    activePlayer.setMediaItem(initialMediaItem, resumePosition)
+                    activePlayer.prepare()
+                    activePlayer.play()
+                }
             }
 
-            // =========================================================================
-            // STAGE 2: Background Playlist & Sidecar Subtitle Population
-            // Runs asynchronously in background to build the full folder playlist
-            // without introducing any cold start lag for the active video.
-            // =========================================================================
             val allVideos = withContext(Dispatchers.IO) {
                 dao.getVideosByFolder(folderPath).first()
             }
@@ -255,11 +399,12 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                             initialMediaItem
                         } else {
                             val videoFile = File(video.filePath)
-                            val sidecarSubs = controller.detectSidecarSubtitles(videoFile)
+                            val sidecarSubs = sidecarHelper.detectSidecarSubtitles(videoFile)
                             val fileUri = Uri.fromFile(videoFile)
                             val builder = MediaItem.Builder()
                                 .setUri(fileUri)
                                 .setMediaId(video.uri)
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(video.displayName).build())
                                 .setSubtitleConfigurations(sidecarSubs)
                             mimeTypeForExtension(video.filePath)?.let { mime ->
                                 builder.setMimeType(mime)
@@ -269,26 +414,30 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
 
-                withContext(Dispatchers.Main) {
-                    // Seamlessly replace single-item queue with full playlist
-                    // preserving current playing position (or pending resumePosition) and playback state
-                    if (player.mediaItemCount <= 1) {
-                        val currentPos = if (player.currentPosition > 0L) player.currentPosition else resumePosition
-                        val isPlaying = player.playWhenReady || player.isPlaying
-                        player.setMediaItems(allMediaItems, startIndex, currentPos)
-                        if (isPlaying) player.play()
+                withController { activePlayer ->
+                    if (activePlayer.mediaItemCount <= 1) {
+                        val currentPos = if (activePlayer.currentPosition > 0L) activePlayer.currentPosition else resumePosition
+                        val isPlaying = activePlayer.playWhenReady || activePlayer.isPlaying
+                        activePlayer.setMediaItems(allMediaItems, startIndex, currentPos)
+                        if (isPlaying) activePlayer.play()
                     }
                 }
             }
         }
     }
 
-    private fun setupPlayerListener(player: ExoPlayer) {
+    private fun setupPlayerListener(player: Player) {
+        if (listenerAttachedPlayer === player) return
+        listenerAttachedPlayer = player
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val index = player.currentMediaItemIndex
                 if (index in _playlist.value.indices) {
-                    _currentVideo.value = _playlist.value[index]
+                    val video = _playlist.value[index]
+                    _currentVideo.value = video
+                    viewModelScope.launch {
+                        seekThumbnailProvider.setDataSource(Uri.fromFile(File(video.filePath)))
+                    }
                 }
             }
 
@@ -424,13 +573,9 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun searchOnlineSubtitles(query: String, language: String = "en") {
         viewModelScope.launch {
             _isSearching.value = true
-            val result = subtitleRepository.searchSubtitles(query, language)
-            result.onSuccess {
-                _onlineSubtitles.value = it
-            }.onFailure {
-                it.printStackTrace()
-                _onlineSubtitles.value = emptyList()
-            }
+            val outcome = subtitleRepository.searchSubtitlesWithStatus(query, language)
+            _onlineSubtitles.value = outcome.subtitles
+            _providerStatuses.value = outcome.providerStatuses
             _isSearching.value = false
         }
     }
@@ -445,7 +590,13 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 val downloadResult = subtitleDownloader.downloadAndSaveSubtitle(sub, url, videoFile)
                 downloadResult.onSuccess { file ->
                     withContext(Dispatchers.Main) {
-                        controller?.injectSubtitleTrack(file, sub.langCode)
+                        _mediaController.value?.sendCustomCommand(
+                            SessionCommand(VideoPlaybackService.ACTION_INJECT_SUBTITLE, Bundle.EMPTY),
+                            Bundle().apply {
+                                putString(VideoPlaybackService.EXTRA_SUBTITLE_PATH, file.absolutePath)
+                                putString(VideoPlaybackService.EXTRA_SUBTITLE_LANG, sub.langCode)
+                            }
+                        )
                         player?.currentTracks?.let { updateTracks(it) }
                         onDownloaded(Uri.fromFile(file))
                     }
@@ -456,7 +607,13 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun applyManualSubtitle(uri: Uri) {
         val path = uri.path ?: return
-        controller?.injectSubtitleTrack(File(path), "und")
+        _mediaController.value?.sendCustomCommand(
+            SessionCommand(VideoPlaybackService.ACTION_INJECT_SUBTITLE, Bundle.EMPTY),
+            Bundle().apply {
+                putString(VideoPlaybackService.EXTRA_SUBTITLE_PATH, path)
+                putString(VideoPlaybackService.EXTRA_SUBTITLE_LANG, "und")
+            }
+        )
     }
 
     fun adjustSubtitleOffset(delta: Long) {
@@ -475,33 +632,41 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _audioOffsetMs.value = 0L
     }
 
-    fun setDecoderMode(mode: DecoderMode, onRecreated: ((ExoPlayer) -> Unit)? = null) {
+    fun setDecoderMode(mode: DecoderMode, onRecreated: ((Player) -> Unit)? = null) {
         if (_decoderMode.value == mode) return
         _decoderMode.value = mode
-        controller?.let { ctrl ->
-            val newPlayer = ctrl.switchDecoderMode(mode) { p ->
-                this.player = p
-                setupPlayerListener(p)
-                onRecreated?.invoke(p)
-            }
-            this.player = newPlayer
+        _mediaController.value?.let { mc ->
+            mc.sendCustomCommand(
+                SessionCommand(VideoPlaybackService.ACTION_SWITCH_DECODER, Bundle.EMPTY),
+                Bundle().apply {
+                    putString(VideoPlaybackService.EXTRA_DECODER_MODE, mode.name)
+                }
+            )
+            onRecreated?.invoke(mc)
         }
     }
 
     fun fallbackToSoftwareDecoder(onFallbackCompleted: (DecoderMode) -> Unit) {
         if (_decoderMode.value == DecoderMode.SW) return
         _decoderMode.value = DecoderMode.SW
-        controller?.let { ctrl ->
-            val newPlayer = ctrl.switchDecoderMode(DecoderMode.SW) { p ->
-                this.player = p
-                setupPlayerListener(p)
-                onFallbackCompleted(DecoderMode.SW)
+        _mediaController.value?.sendCustomCommand(
+            SessionCommand(VideoPlaybackService.ACTION_SWITCH_DECODER, Bundle.EMPTY),
+            Bundle().apply {
+                putString(VideoPlaybackService.EXTRA_DECODER_MODE, DecoderMode.SW.name)
             }
-            this.player = newPlayer
-        }
+        )
+        onFallbackCompleted(DecoderMode.SW)
     }
 
     fun clearResumeEvent() {
         _resumePositionEvent.value = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        sidecarHelper.release()
+        seekThumbnailProvider.release()
     }
 }

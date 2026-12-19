@@ -1,11 +1,18 @@
 package com.manujayaraj.vibeflux.feature.video.data.db
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.io.File
 import java.util.Locale
 
-@Entity(tableName = "video_files")
+@Entity(
+    tableName = "video_files",
+    indices = [
+        Index(value = ["folderPath"]),
+        Index(value = ["lastPlayedTimestamp"])
+    ]
+)
 data class VideoFile(
     @PrimaryKey val id: Long,
     val uri: String,
