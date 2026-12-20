@@ -59,14 +59,20 @@ private fun mimeTypeForExtension(filePath: String): String? {
         "flv" -> MimeTypes.VIDEO_FLV
         "ts", "mts", "m2ts" -> MimeTypes.VIDEO_MP2T
         "mov" -> MimeTypes.VIDEO_MP4 // MOV shares container structure with MP4
+        "m3u8" -> MimeTypes.APPLICATION_M3U8
+        "mpd" -> MimeTypes.APPLICATION_MPD
         else -> null // Let ExoPlayer sniff
     }
 }
 
 data class AudioTrackInfo(
+    val group: Tracks.Group,
     val groupIndex: Int,
     val trackIndex: Int,
-    val name: String,
+    val label: String,
+    val language: String?,
+    val channelCount: Int,
+    val mimeType: String?,
     val isSelected: Boolean
 )
 
@@ -134,6 +140,9 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _audioTracks = MutableStateFlow<List<AudioTrackInfo>>(emptyList())
     val audioTracks: StateFlow<List<AudioTrackInfo>> = _audioTracks.asStateFlow()
 
+    private val _isAudioDisabled = MutableStateFlow(false)
+    val isAudioDisabled: StateFlow<Boolean> = _isAudioDisabled.asStateFlow()
+
     private val _subtitleTracks = MutableStateFlow<List<SubtitleTrackInfo>>(emptyList())
     val subtitleTracks: StateFlow<List<SubtitleTrackInfo>> = _subtitleTracks.asStateFlow()
 
@@ -153,6 +162,8 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     val resumePositionEvent: StateFlow<Long?> = _resumePositionEvent.asStateFlow()
 
     private var player: Player? = null
+    private var hasPlaybackStarted: Boolean = false
+    private var expectedStartPositionMs: Long = 0L
 
     init {
         connectToService()
@@ -168,6 +179,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 _mediaController.value = controller
                 player = controller
                 setupPlayerListener(controller)
+                updateTracks(controller.currentTracks)
                 syncAudioEnhancementToService(audioBoostPercent.value, nightModeEnabled.value)
                 pendingPlayerAction?.invoke(controller)
                 pendingPlayerAction = null
@@ -322,6 +334,8 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
             _currentVideo.value = virtualVideo
             _playlist.value = listOf(virtualVideo)
+            hasPlaybackStarted = false
+            expectedStartPositionMs = 0L
             seekThumbnailProvider.setDataSource(uri)
 
             withController { activePlayer ->
@@ -363,20 +377,22 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 _playlist.value = listOf(initialVideo)
                 seekThumbnailProvider.setDataSource(Uri.fromFile(File(initialVideo.filePath)))
 
-                val isEligibleForResume = !startFromBeginning &&
-                    initialVideo.durationMs > 0L &&
-                    initialVideo.lastPlayedPositionMs > 5_000L &&
-                    initialVideo.lastPlayedPositionMs < (initialVideo.durationMs * 95L) / 100L
+                val savedPos = initialVideo.lastPlayedPositionMs
+                val dur = initialVideo.durationMs
+                val isNearEnd = dur > 5_000L && savedPos >= (dur - 5_000L)
 
-                resumePosition = if (isEligibleForResume) {
-                    _resumePositionEvent.value = initialVideo.lastPlayedPositionMs
-                    initialVideo.lastPlayedPositionMs
+                resumePosition = if (!startFromBeginning && savedPos > 0L && !isNearEnd) {
+                    _resumePositionEvent.value = savedPos
+                    savedPos
                 } else {
                     if (startFromBeginning) {
-                        saveProgress(initialVideo.id, 0L)
+                        saveProgress(initialVideo.id, 0L, force = true)
                     }
                     0L
                 }
+
+                hasPlaybackStarted = false
+                expectedStartPositionMs = resumePosition
 
                 withController { activePlayer ->
                     activePlayer.setMediaItem(initialMediaItem, resumePosition)
@@ -416,9 +432,14 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
                 withController { activePlayer ->
                     if (activePlayer.mediaItemCount <= 1) {
-                        val currentPos = if (activePlayer.currentPosition > 0L) activePlayer.currentPosition else resumePosition
+                        val currentPos = if (hasPlaybackStarted && activePlayer.currentPosition > 0L) {
+                            activePlayer.currentPosition
+                        } else {
+                            resumePosition
+                        }
                         val isPlaying = activePlayer.playWhenReady || activePlayer.isPlaying
                         activePlayer.setMediaItems(allMediaItems, startIndex, currentPos)
+                        activePlayer.prepare()
                         if (isPlaying) activePlayer.play()
                     }
                 }
@@ -445,10 +466,33 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 updateTracks(tracks)
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && player.playbackState == Player.STATE_READY) {
+                    if (expectedStartPositionMs <= 0L || player.currentPosition >= expectedStartPositionMs - 1_000L) {
+                        hasPlaybackStarted = true
+                    }
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && newPosition.positionMs > 0L) {
+                    hasPlaybackStarted = true
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && player.playWhenReady) {
+                    if (expectedStartPositionMs <= 0L || player.currentPosition >= expectedStartPositionMs - 1_000L) {
+                        hasPlaybackStarted = true
+                    }
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     _currentVideo.value?.let { video ->
-                        saveProgress(video.id, 0L)
+                        saveProgress(video.id, 0L, force = true)
                     }
                 }
             }
@@ -459,32 +503,58 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val audioList = mutableListOf<AudioTrackInfo>()
         val subList = mutableListOf<SubtitleTrackInfo>()
 
+        var audioTrackCounter = 0
         tracks.groups.forEachIndexed { groupIndex, group ->
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until group.length) {
+                    audioTrackCounter++
                     val format = group.getTrackFormat(i)
-                    val langName = format.language?.let { tag ->
-                        Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH).ifBlank { tag }
-                    } ?: "Unknown Language"
-
-                    val name = buildString {
-                        append(langName)
-                        append(" (")
-                        val codec = format.sampleMimeType?.substringAfter("/")?.uppercase() ?: "AUDIO"
-                        append(codec)
-                        if (format.channelCount > 0) {
-                            val channels = when(format.channelCount) {
-                                1 -> "Mono"
-                                2 -> "Stereo"
-                                6 -> "5.1 Surround"
-                                8 -> "7.1 Surround"
-                                else -> "${format.channelCount}ch"
-                            }
-                            append(", $channels")
+                    val langPart = format.language
+                        ?.takeIf { it.isNotBlank() && it != "und" }
+                        ?.let { tag ->
+                            Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH).ifBlank { tag }
                         }
-                        append(")")
+                        ?: format.label?.takeIf { it.isNotBlank() }
+                        ?: "Track $audioTrackCounter"
+
+                    val channelPart = when (format.channelCount) {
+                        1 -> "Mono"
+                        2 -> "Stereo"
+                        6 -> "5.1"
+                        8 -> "7.1"
+                        in 1..Int.MAX_VALUE -> "${format.channelCount}ch"
+                        else -> null
                     }
-                    audioList.add(AudioTrackInfo(groupIndex, i, name, group.isTrackSelected(i)))
+
+                    val codecPart = format.sampleMimeType
+                        ?.substringAfter("/")
+                        ?.uppercase(Locale.ROOT)
+                        ?.let { mime ->
+                            when {
+                                mime.contains("EAC3") || mime == "E-AC3" -> "EAC3"
+                                mime.contains("AC3") -> "AC3"
+                                mime.contains("DTS") -> "DTS"
+                                mime.contains("AAC") || mime == "MP4A-LATM" -> "AAC"
+                                mime.contains("OPUS") -> "OPUS"
+                                mime.contains("VORBIS") -> "VORBIS"
+                                mime.contains("FLAC") -> "FLAC"
+                                else -> mime
+                            }
+                        }
+
+                    val label = listOfNotNull(langPart, channelPart, codecPart).joinToString(" • ")
+                    audioList.add(
+                        AudioTrackInfo(
+                            group = group,
+                            groupIndex = groupIndex,
+                            trackIndex = i,
+                            label = label,
+                            language = format.language,
+                            channelCount = format.channelCount,
+                            mimeType = format.sampleMimeType,
+                            isSelected = group.isTrackSelected(i)
+                        )
+                    )
                 }
             } else if (group.type == C.TRACK_TYPE_TEXT) {
                 for (i in 0 until group.length) {
@@ -515,19 +585,35 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         _audioTracks.value = audioList
         _subtitleTracks.value = subList
+        _isAudioDisabled.value = player?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_AUDIO) == true
     }
 
-    fun selectAudioTrack(track: AudioTrackInfo) {
-        player?.let {
-            val parameters = it.trackSelectionParameters.buildUpon()
+    fun selectAudioTrack(group: Tracks.Group, trackIndex: Int) {
+        player?.let { p ->
+            val parameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                 .setOverrideForType(
                     TrackSelectionOverride(
-                        it.currentTracks.groups[track.groupIndex].mediaTrackGroup,
-                        track.trackIndex
+                        group.mediaTrackGroup,
+                        listOf(trackIndex)
                     )
                 )
                 .build()
-            it.trackSelectionParameters = parameters
+            p.trackSelectionParameters = parameters
+            _isAudioDisabled.value = false
+        }
+    }
+
+    fun selectAudioTrack(track: AudioTrackInfo) {
+        selectAudioTrack(track.group, track.trackIndex)
+    }
+
+    fun disableAudio() {
+        player?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+            _isAudioDisabled.value = true
         }
     }
 
@@ -554,14 +640,18 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun saveProgress(videoId: Long, position: Long) {
+    fun saveProgress(videoId: Long, position: Long, force: Boolean = false) {
         if (videoId <= 0L) return
+        if (!force) {
+            if (!hasPlaybackStarted) return
+            if (position <= 0L && expectedStartPositionMs > 0L) return
+        }
         viewModelScope.launch {
             val video = _playlist.value.find { it.id == videoId }
                 ?: _currentVideo.value?.takeIf { it.id == videoId }
             val effectiveDuration = (video?.durationMs ?: 0L).takeIf { it > 0L }
                 ?: (player?.duration?.takeIf { it > 0L } ?: 0L)
-            val finalPosition = if (effectiveDuration > 15000L && position >= (effectiveDuration - 15000L)) {
+            val finalPosition = if (effectiveDuration > 5_000L && position >= (effectiveDuration - 5_000L)) {
                 0L
             } else {
                 position.coerceAtLeast(0L)

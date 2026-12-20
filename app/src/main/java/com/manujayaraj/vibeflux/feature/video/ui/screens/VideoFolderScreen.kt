@@ -2,12 +2,16 @@ package com.manujayaraj.vibeflux.feature.video.ui.screens
 
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,6 +52,7 @@ import coil.size.Precision
 import com.manujayaraj.vibeflux.R
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFolder
+import com.manujayaraj.vibeflux.feature.video.ui.components.VibeDeleteConfirmDialog
 import com.manujayaraj.vibeflux.feature.video.ui.viewmodel.VideoViewModel
 import com.manujayaraj.vibeflux.ui.components.VibeBadge
 import com.manujayaraj.vibeflux.ui.components.VibeGlassCard
@@ -55,6 +60,7 @@ import com.manujayaraj.vibeflux.ui.components.VibePullToRefreshBox
 import com.manujayaraj.vibeflux.ui.components.VibeSearchBar
 import com.manujayaraj.vibeflux.ui.components.VibeTopBar
 import com.manujayaraj.vibeflux.ui.theme.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +69,7 @@ fun VideoFolderScreen(
     onFolderClick: (String) -> Unit,
     onVideoClick: (VideoFile) -> Unit,
     onSettingsClick: () -> Unit,
+    onNetworkStreamClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: VideoViewModel = viewModel()
 ) {
@@ -103,32 +110,130 @@ fun VideoFolderScreen(
     }
 
     var isSearchOpen by remember { mutableStateOf(false) }
+    var selectedFolderForMenu by remember { mutableStateOf<VideoFolder?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedFolderPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val isMultiSelect = isSelectionMode || selectedFolderPaths.isNotEmpty()
+    var showBatchDeleteFoldersDialog by remember { mutableStateOf(false) }
+    var pendingDeleteFolderVideos by remember { mutableStateOf<List<VideoFile>>(emptyList()) }
+    var showClearContinueWatchingDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(BgCanvas)
-    ) {
-        // Background Ambient Glow
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(AccentCyanDim, Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(x = 1000f, y = 100f),
-                        radius = 800f
-                    )
-                )
-        )
+    val intentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val success = result.resultCode == android.app.Activity.RESULT_OK
+        if (pendingDeleteFolderVideos.isNotEmpty()) {
+            val count = pendingDeleteFolderVideos.size
+            viewModel.onBatchIntentSenderResult(success, pendingDeleteFolderVideos.map { it.id })
+            pendingDeleteFolderVideos = emptyList()
+            selectedFolderPaths = emptySet()
+            isSelectionMode = false
+            if (success) {
+                scope.launch { snackbarHostState.showSnackbar("Deleted $count videos") }
+            }
+        }
+    }
 
+    LaunchedEffect(Unit) {
+        viewModel.pendingIntentSender.collect { sender ->
+            intentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        }
+    }
+
+    BackHandler(enabled = isMultiSelect) {
+        isSelectionMode = false
+        selectedFolderPaths = emptySet()
+    }
+
+    ObsidianBackground(modifier = modifier) {
         Scaffold(
             containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                Surface(
-                    color = ObsidianSurface.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, ObsidianOutline)
-                ) {
+                if (isMultiSelect) {
+                    val allSelected = folders.isNotEmpty() && selectedFolderPaths.size >= folders.size
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0D1519))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    isSelectionMode = false
+                                    selectedFolderPaths = emptySet()
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Close selection", tint = Color(0xFFF1F5F9))
+                            }
+                            Text(
+                                text = "${selectedFolderPaths.size} selected",
+                                color = Color(0xFFF1F5F9),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    selectedFolderPaths = if (allSelected) emptySet() else folders.map { it.folderPath }.toSet()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = if (allSelected) "Deselect All" else "Select All",
+                                    color = Color(0xFF06B6D4),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val paths = selectedFolderPaths.toList()
+                                    viewModel.excludeFolderPaths(paths)
+                                    isSelectionMode = false
+                                    selectedFolderPaths = emptySet()
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = "Excluded ${paths.size} folders",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            paths.forEach { viewModel.removeExcludedPath(it) }
+                                        }
+                                    }
+                                },
+                                enabled = selectedFolderPaths.isNotEmpty(),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.FolderOff, contentDescription = "Exclude", tint = Color(0xFFF1F5F9), modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = { showBatchDeleteFoldersDialog = true },
+                                enabled = selectedFolderPaths.isNotEmpty(),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = AccentRed, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFF1E2C33), thickness = 1.dp)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF040A0E).copy(alpha = 0.92f))
+                    ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -139,17 +244,17 @@ fun VideoFolderScreen(
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .shadow(10.dp, RoundedCornerShape(10.dp), spotColor = ObsidianPrimary, ambientColor = ObsidianPrimary)
+                                .shadow(10.dp, RoundedCornerShape(10.dp), spotColor = Color(0xFF06B6D4), ambientColor = Color(0xFF06B6D4))
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(ObsidianPrimaryContainer)
-                                .border(1.dp, ObsidianPrimary, RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0D323A))
+                                .border(1.dp, Color(0xFF06B6D4), RoundedCornerShape(10.dp))
                                 .clickable { onBackClick() },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.PlayArrow,
                                 contentDescription = "VibeFlux",
-                                tint = ObsidianPrimary,
+                                tint = Color(0xFF06B6D4),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -158,7 +263,7 @@ fun VideoFolderScreen(
 
                         Text(
                             text = "VIBEFLUX",
-                            color = ObsidianOnSurface,
+                            color = Color(0xFFF1F5F9),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 2.sp
@@ -170,15 +275,15 @@ fun VideoFolderScreen(
                             modifier = Modifier
                                 .width(1.dp)
                                 .height(18.dp)
-                                .background(ObsidianOutline)
+                                .background(Color(0xFF1E2C33))
                         )
 
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = ObsidianSurfaceVariant,
-                            border = BorderStroke(1.dp, ObsidianOutline)
+                            color = Color(0xFF151D22),
+                            border = BorderStroke(1.dp, Color(0xFF243038))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -189,11 +294,11 @@ fun VideoFolderScreen(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(ObsidianPrimary)
+                                        .background(Color(0xFF06B6D4))
                                 )
                                 Text(
-                                    text = "$totalVideosCount videos",
-                                    color = ObsidianOnSurfaceVariant,
+                                    text = "${folders.size} folders · $totalVideosCount videos",
+                                    color = Color(0xFF8598A4),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
@@ -213,7 +318,7 @@ fun VideoFolderScreen(
                             Icon(
                                 if (isSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
                                 contentDescription = "Search",
-                                tint = if (isSearchOpen || searchQuery.isNotEmpty()) ObsidianPrimary else ObsidianOnSurface
+                                tint = if (isSearchOpen || searchQuery.isNotEmpty()) Color(0xFF06B6D4) else Color(0xFFF1F5F9)
                             )
                         }
 
@@ -224,7 +329,18 @@ fun VideoFolderScreen(
                             Icon(
                                 if (isGridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
                                 contentDescription = "Toggle Layout",
-                                tint = ObsidianOnSurface
+                                tint = Color(0xFFF1F5F9)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { isSelectionMode = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Checklist,
+                                contentDescription = "Select Multiple",
+                                tint = Color(0xFFF1F5F9)
                             )
                         }
 
@@ -235,10 +351,54 @@ fun VideoFolderScreen(
                             Icon(
                                 Icons.Rounded.Settings,
                                 contentDescription = "Settings",
-                                tint = ObsidianOnSurface
+                                tint = Color(0xFFF1F5F9)
                             )
                         }
+
+                        var showOverflowMenu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = "More options",
+                                    tint = Color(0xFFF1F5F9)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = Color(0xFF0D1519),
+                                border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Network Stream",
+                                            color = Color(0xFFF1F5F9),
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WifiTethering,
+                                            contentDescription = null,
+                                            tint = Color(0xFF06B6D4)
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNetworkStreamClick()
+                                    }
+                                )
+                            }
+                        }
                     }
+                    HorizontalDivider(color = Color(0xFF1E2C33), thickness = 1.dp)
+                }
                 }
             }
         ) { padding ->
@@ -319,7 +479,26 @@ fun VideoFolderScreen(
                                     item(span = { GridItemSpan(2) }) {
                                         ContinueWatchingSection(
                                             videos = recentlyPlayed,
-                                            onVideoClick = onVideoClick
+                                            onVideoClick = onVideoClick,
+                                            onClearAllClick = { showClearContinueWatchingDialog = true },
+                                            onRemoveClick = { video ->
+                                                viewModel.removeFromContinueWatching(video)
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = "Removed \"${video.displayName}\"",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        viewModel.restoreContinueWatching(
+                                                            video.id,
+                                                            video.lastPlayedPositionMs,
+                                                            video.lastPlayedTimestamp
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -339,7 +518,33 @@ fun VideoFolderScreen(
                                     }
                                 }
                                 gridItems(folders) { folder ->
-                                    FolderItem(folder = folder, onClick = { onFolderClick(folder.folderPath) })
+                                    val isSelected = folder.folderPath in selectedFolderPaths
+                                    FolderItem(
+                                        folder = folder,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (isMultiSelect) {
+                                                selectedFolderPaths = if (isSelected) {
+                                                    selectedFolderPaths - folder.folderPath
+                                                } else {
+                                                    selectedFolderPaths + folder.folderPath
+                                                }
+                                            } else {
+                                                onFolderClick(folder.folderPath)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (isMultiSelect) {
+                                                selectedFolderPaths = if (isSelected) {
+                                                    selectedFolderPaths - folder.folderPath
+                                                } else {
+                                                    selectedFolderPaths + folder.folderPath
+                                                }
+                                            } else {
+                                                selectedFolderForMenu = folder
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         } else {
@@ -352,7 +557,26 @@ fun VideoFolderScreen(
                                     item {
                                         ContinueWatchingSection(
                                             videos = recentlyPlayed,
-                                            onVideoClick = onVideoClick
+                                            onVideoClick = onVideoClick,
+                                            onClearAllClick = { showClearContinueWatchingDialog = true },
+                                            onRemoveClick = { video ->
+                                                viewModel.removeFromContinueWatching(video)
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = "Removed \"${video.displayName}\"",
+                                                        actionLabel = "Undo",
+                                                        duration = SnackbarDuration.Short
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        viewModel.restoreContinueWatching(
+                                                            video.id,
+                                                            video.lastPlayedPositionMs,
+                                                            video.lastPlayedTimestamp
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -372,7 +596,33 @@ fun VideoFolderScreen(
                                     }
                                 }
                                 items(folders) { folder ->
-                                    FolderItem(folder = folder, onClick = { onFolderClick(folder.folderPath) })
+                                    val isSelected = folder.folderPath in selectedFolderPaths
+                                    FolderItem(
+                                        folder = folder,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (isMultiSelect) {
+                                                selectedFolderPaths = if (isSelected) {
+                                                    selectedFolderPaths - folder.folderPath
+                                                } else {
+                                                    selectedFolderPaths + folder.folderPath
+                                                }
+                                            } else {
+                                                onFolderClick(folder.folderPath)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (isMultiSelect) {
+                                                selectedFolderPaths = if (isSelected) {
+                                                    selectedFolderPaths - folder.folderPath
+                                                } else {
+                                                    selectedFolderPaths + folder.folderPath
+                                                }
+                                            } else {
+                                                selectedFolderForMenu = folder
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -409,6 +659,171 @@ fun VideoFolderScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (showClearContinueWatchingDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearContinueWatchingDialog = false },
+                containerColor = Color(0xFF0D1519),
+                shape = RoundedCornerShape(16.dp),
+                title = {
+                    Text(
+                        text = "Clear Continue Watching?",
+                        color = Color(0xFFF1F5F9),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "This will clear your recent playback history. Your video files will not be deleted.",
+                        color = Color(0xFF8598A4)
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.clearAllContinueWatching()
+                            showClearContinueWatchingDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Clear All", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearContinueWatchingDialog = false }) {
+                        Text("Cancel", color = Color(0xFF8598A4))
+                    }
+                }
+            )
+        }
+
+        if (showBatchDeleteFoldersDialog && selectedFolderPaths.isNotEmpty()) {
+            VibeDeleteConfirmDialog(
+                videoTitle = "${selectedFolderPaths.size} selected folders",
+                onDismissRequest = { showBatchDeleteFoldersDialog = false },
+                onConfirmDelete = {
+                    val paths = selectedFolderPaths.toList()
+                    showBatchDeleteFoldersDialog = false
+                    viewModel.getVideosInFolders(paths) { videosToDelete ->
+                        if (videosToDelete.isEmpty()) {
+                            isSelectionMode = false
+                            selectedFolderPaths = emptySet()
+                        } else {
+                            pendingDeleteFolderVideos = videosToDelete
+                            viewModel.deleteVideos(videosToDelete)
+                        }
+                    }
+                }
+            )
+        }
+
+        if (selectedFolderForMenu != null) {
+            val targetFolder = selectedFolderForMenu!!
+            ModalBottomSheet(
+                onDismissRequest = { selectedFolderForMenu = null },
+                containerColor = Color(0xFF0D1519),
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                dragHandle = null
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = Color(0xFF1E2C33),
+                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                        )
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Text(
+                        text = targetFolder.getSanitizedName(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ObsidianOnSurface,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        onClick = {
+                            viewModel.excludeFolderPath(targetFolder.folderPath)
+                            selectedFolderForMenu = null
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "Excluded \"${targetFolder.getSanitizedName()}\"",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    viewModel.removeExcludedPath(targetFolder.folderPath)
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF151D22),
+                        border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOff,
+                                contentDescription = "Exclude Folder",
+                                tint = ObsidianPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Exclude Folder",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ObsidianOnSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        onClick = {
+                            isSelectionMode = true
+                            selectedFolderPaths = setOf(targetFolder.folderPath)
+                            selectedFolderForMenu = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF151D22),
+                        border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Checklist,
+                                contentDescription = "Select Multiple",
+                                tint = ObsidianOnSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Select Multiple",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ObsidianOnSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
@@ -478,50 +893,82 @@ fun GlassLoadingIndicator() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FolderItem(folder: VideoFolder, onClick: () -> Unit) {
+fun FolderItem(
+    folder: VideoFolder,
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
     val folderName = folder.getSanitizedName()
-    
-    VibeGlassCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) Color(0xFF0D323A) else Color(0xFF0D1519),
+        border = BorderStroke(1.dp, if (isSelected) Color(0xFF06B6D4) else Color(0xFF1E2C33)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AccentPurpleDim),
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = Color(0xFF06B6D4),
+                        spotColor = Color(0xFF06B6D4)
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0D323A))
+                    .border(1.dp, Color(0xFF1E8494).copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("📁", fontSize = 24.sp)
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = Color(0xFF22D3EE),
+                    modifier = Modifier.size(24.dp)
+                )
             }
-            
+
             Spacer(modifier = Modifier.width(16.dp))
-            
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = folderName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
+                    color = Color(0xFFF1F5F9),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${folder.videoCount} videos",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = Color(0xFF8598A4)
                 )
             }
-            
-            Icon(
-                painter = painterResource(id = R.drawable.ic_nav_folders),
-                contentDescription = null,
-                tint = AccentCyan.copy(alpha = 0.6f),
-                modifier = Modifier.size(20.dp)
-            )
+
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = Color(0xFF06B6D4),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
@@ -529,26 +976,51 @@ fun FolderItem(folder: VideoFolder, onClick: () -> Unit) {
 @Composable
 fun ContinueWatchingSection(
     videos: List<VideoFile>,
-    onVideoClick: (VideoFile) -> Unit
+    onVideoClick: (VideoFile) -> Unit,
+    onClearAllClick: () -> Unit = {},
+    onRemoveClick: (VideoFile) -> Unit = {}
 ) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Text(
-            text = "CONTINUE WATCHING",
-            color = ObsidianOnSurfaceVariant,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "CONTINUE WATCHING",
+                color = ObsidianOnSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp
+            )
+            Surface(
+                onClick = onClearAllClick,
+                shape = RoundedCornerShape(50),
+                color = Color(0xFF151D22),
+                border = BorderStroke(1.dp, Color(0xFF243038))
+            ) {
+                Text(
+                    text = "Clear All",
+                    color = Color(0xFF8598A4),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(videos, key = { it.id }) { video ->
-                val progress = if (video.durationMs > 0L) {
+                val hasProgress = video.durationMs > 0L && video.lastPlayedPositionMs > 0L
+                val progress = if (hasProgress) {
                     (video.lastPlayedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
+                val isWatched = hasProgress && progress >= 0.95f
                 val imageRequest = remember(video.uri) {
                     ImageRequest.Builder(context)
                         .data(video.uri)
@@ -589,19 +1061,49 @@ fun ContinueWatchingSection(
                                         .padding(6.dp)
                                 )
                             }
+                            if (isWatched) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Watched",
+                                    tint = Color(0xFF06B6D4),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 8.dp, end = 34.dp)
+                                        .size(16.dp)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                                    .clickable { onRemoveClick(video) },
+                                contentAlignment = Alignment.Center
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove from Continue Watching",
+                                    tint = Color(0xFFF1F5F9),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            if (hasProgress) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(progress)
-                                        .fillMaxHeight()
-                                        .background(ObsidianPrimary)
-                                )
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(if (isWatched) 1f else progress)
+                                            .fillMaxHeight()
+                                            .background(Color(0xFF06B6D4))
+                                    )
+                                }
                             }
                         }
                         Text(

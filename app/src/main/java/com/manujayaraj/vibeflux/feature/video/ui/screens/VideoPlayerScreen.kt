@@ -191,6 +191,7 @@ fun VideoPlayerScreen(
     val currentVideo by viewModel.currentVideo.collectAsState()
     val playlist by viewModel.playlist.collectAsState()
     val audioTracks by viewModel.audioTracks.collectAsState()
+    val isAudioDisabled by viewModel.isAudioDisabled.collectAsState()
     val subtitleTracks by viewModel.subtitleTracks.collectAsState()
     val subtitleFontSizeSp by viewModel.subtitleFontSizeSp.collectAsState()
     val subtitleTextColor by viewModel.subtitleTextColor.collectAsState()
@@ -207,6 +208,7 @@ fun VideoPlayerScreen(
     
     // Dialog States
     var showDecoderDialog by remember { mutableStateOf(false) }
+    var showAudioTrackSheet by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showOnlineSearch by remember { mutableStateOf(false) }
@@ -281,11 +283,11 @@ fun VideoPlayerScreen(
 
 
 
-    // Handle Resume Notification (Auto-dismisses in 5 seconds with "Start Over" obsidian pill)
+    // Handle Resume Notification (Auto-dismisses in 4 seconds with "Start Over" obsidian pill)
     val resumePos by viewModel.resumePositionEvent.collectAsState()
     LaunchedEffect(resumePos) {
         if (resumePos != null) {
-            delay(5000L)
+            delay(4000L)
             viewModel.clearResumeEvent()
         }
     }
@@ -1093,36 +1095,27 @@ fun VideoPlayerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    // Left icons: Queue/Up Next, Open/Files, Audio
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        IconButton(onClick = { showQueueSheet = true }, modifier = Modifier.size(36.dp)) {
-                                            Icon(
-                                                Icons.AutoMirrored.Rounded.QueueMusic,
-                                                contentDescription = "Queue / Up Next",
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
+                                    // Left icon: Dedicated Audio Track selector
+                                    Box {
                                         IconButton(
-                                            onClick = handleExitPlayer,
+                                            onClick = { showAudioTrackSheet = true },
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
-                                                Icons.Rounded.FolderOpen,
-                                                contentDescription = "Open / Files",
-                                                tint = Color.White.copy(alpha = 0.85f),
+                                                Icons.Rounded.Audiotrack,
+                                                contentDescription = "Audio Track",
+                                                tint = if (audioTracks.size > 1) DockCyan else Color.White.copy(alpha = 0.85f),
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
-                                        IconButton(onClick = { showAudioDialog = true }, modifier = Modifier.size(36.dp)) {
-                                            Icon(
-                                                Icons.Rounded.Headset,
-                                                contentDescription = "Audio",
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(20.dp)
+                                        if (audioTracks.size > 1) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 6.dp, end = 6.dp)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(DockCyan)
                                             )
                                         }
                                     }
@@ -1383,6 +1376,26 @@ fun VideoPlayerScreen(
                     )
                 }
 
+                if (showAudioTrackSheet) {
+                    AudioTrackSelectionSheet(
+                        tracks = audioTracks,
+                        isAudioDisabled = isAudioDisabled,
+                        onDismiss = { showAudioTrackSheet = false },
+                        onSelectTrack = { track ->
+                            viewModel.selectAudioTrack(track.group, track.trackIndex)
+                            showAudioTrackSheet = false
+                        },
+                        onDisableAudio = {
+                            viewModel.disableAudio()
+                            showAudioTrackSheet = false
+                        },
+                        onOpenAudioSettings = {
+                            showAudioTrackSheet = false
+                            showAudioDialog = true
+                        }
+                    )
+                }
+
                 if (showAudioDialog) {
                     val currentAudioOffset by viewModel.audioOffsetMs.collectAsState()
                     val currentBoostPercent by viewModel.audioBoostPercent.collectAsState()
@@ -1539,7 +1552,7 @@ fun VideoPlayerScreen(
                                 TextButton(
                                     onClick = {
                                         exoPlayer.seekTo(0L)
-                                        currentVideo?.let { viewModel.saveProgress(it.id, 0L) }
+                                        currentVideo?.let { viewModel.saveProgress(it.id, 0L, force = true) }
                                         viewModel.clearResumeEvent()
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -1626,6 +1639,188 @@ fun PlaybackSpeedDialog(currentSpeed: Float, onDismiss: () -> Unit, onSelect: (F
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioTrackSelectionSheet(
+    tracks: List<AudioTrackInfo>,
+    isAudioDisabled: Boolean,
+    onDismiss: () -> Unit,
+    onSelectTrack: (AudioTrackInfo) -> Unit,
+    onDisableAudio: () -> Unit,
+    onOpenAudioSettings: () -> Unit
+) {
+    val sheetSurface = Color(0xFF0D1519)
+    val sheetBorder = Color(0xFF1E2C33)
+    val activeFill = Color(0xFF0D323A)
+    val inactiveFill = Color(0xFF151D22)
+    val accentCyan = Color(0xFF06B6D4)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = sheetSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = sheetBorder,
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                )
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Audiotrack,
+                        contentDescription = null,
+                        tint = accentCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Audio Track",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onOpenAudioSettings,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = accentCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Audio Settings",
+                            color = accentCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = TextTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (tracks.size <= 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (tracks.isEmpty()) "No audio tracks detected" else "Only 1 audio track available",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+            ) {
+                items(tracks) { track ->
+                    val isActive = !isAudioDisabled && track.isSelected
+                    Surface(
+                        onClick = { onSelectTrack(track) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isActive) activeFill else inactiveFill,
+                        border = BorderStroke(1.dp, if (isActive) accentCyan else sheetBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isActive) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (isActive) accentCyan else TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = track.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isActive) Color.White else TextSecondary,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isActive) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = accentCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Surface(
+                        onClick = onDisableAudio,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isAudioDisabled) activeFill else inactiveFill,
+                        border = BorderStroke(1.dp, if (isAudioDisabled) accentCyan else sheetBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isAudioDisabled) Icons.Rounded.RadioButtonChecked else Icons.Rounded.VolumeOff,
+                                contentDescription = null,
+                                tint = if (isAudioDisabled) accentCyan else TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Disable Audio",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isAudioDisabled) Color.White else TextSecondary,
+                                fontWeight = if (isAudioDisabled) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
@@ -1910,7 +2105,7 @@ fun AudioSettingsDialog(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = track.name,
+                                text = track.label,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (isSelected) TextPrimary else TextSecondary,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,

@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.manujayaraj.vibeflux.feature.video.data.VideoMediaScannerRepository
 import com.manujayaraj.vibeflux.feature.video.data.VideoSettingsManager
+import com.manujayaraj.vibeflux.feature.video.data.db.Playlist
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoDatabase
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFolder
@@ -17,12 +18,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class VideoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = VideoDatabase.getDatabase(application)
     private val dao = database.videoFileDao()
+    private val playlistDao = database.playlistDao()
     private val settingsManager = VideoSettingsManager(application)
     private val repository = VideoMediaScannerRepository(application, dao, settingsManager)
 
@@ -38,7 +41,16 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
     val isGridView = settingsManager.isGridView
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val amoledBlack = settingsManager.amoledBlack
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val recentStreamUrls: StateFlow<List<String>> = settingsManager.recentStreamUrls
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val recentlyPlayedVideos: StateFlow<List<VideoFile>> = dao.getRecentlyPlayedVideos()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPlaylists: StateFlow<List<Playlist>> = playlistDao.getAllPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _searchQuery = MutableStateFlow("")
@@ -46,14 +58,17 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
 
     val allFolders: StateFlow<List<VideoFolder>> = combine(
         dao.getUniqueFolders(),
-        _searchQuery
-    ) { folders, query ->
+        _searchQuery,
+        excludedFolderPaths
+    ) { folders, query, excluded ->
         val trimmed = query.trim()
-        if (trimmed.isBlank()) folders
-        else folders.filter {
-            it.getSanitizedName().contains(trimmed, ignoreCase = true) ||
-                it.folderPath.contains(trimmed, ignoreCase = true)
+        val filtered = folders.filter { folder ->
+            folder.folderPath !in excluded &&
+                (trimmed.isBlank() ||
+                    folder.getSanitizedName().contains(trimmed, ignoreCase = true) ||
+                    folder.folderPath.contains(trimmed, ignoreCase = true))
         }
+        filtered.sortedBy { it.getSanitizedName().lowercase() }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -66,6 +81,7 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val detectedFolders = dao.getDetectedFolders()
+        .map { folders -> folders.sortedBy { it.folderName.lowercase() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val isScanning: StateFlow<Boolean> = repository.isScanning
@@ -120,6 +136,18 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addRecentStreamUrl(url: String) {
+        viewModelScope.launch {
+            settingsManager.addRecentStreamUrl(url)
+        }
+    }
+
+    fun clearRecentStreamUrls() {
+        viewModelScope.launch {
+            settingsManager.clearRecentStreamUrls()
+        }
+    }
+
     fun getVideosInFolder(folderPath: String): Flow<List<VideoFile>> {
         return combine(
             dao.getVideosByFolder(folderPath),
@@ -144,9 +172,48 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun removeFromContinueWatching(video: VideoFile) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.clearFromContinueWatching(video.id)
+        }
+    }
+
+    fun restoreContinueWatching(videoId: Long, positionMs: Long, timestampMs: Long?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.restoreContinueWatching(videoId, positionMs, timestampMs)
+        }
+    }
+
+    fun clearAllContinueWatching() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.clearAllContinueWatching()
+        }
+    }
+
     fun markVideoAsOpened(id: Long, position: Long) {
         viewModelScope.launch {
             repository.markVideoAsOpened(id, position)
+        }
+    }
+
+    fun createPlaylistAndAddVideo(name: String, videoId: Long, onDone: (String) -> Unit = {}) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val playlistId = playlistDao.createPlaylist(trimmed)
+            playlistDao.addVideoToPlaylist(playlistId, videoId)
+            withContext(Dispatchers.Main) {
+                onDone(trimmed)
+            }
+        }
+    }
+
+    fun addVideoToPlaylist(playlist: Playlist, videoId: Long, onDone: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            playlistDao.addVideoToPlaylist(playlist.id, videoId)
+            withContext(Dispatchers.Main) {
+                onDone(playlist.name)
+            }
         }
     }
 
@@ -194,8 +261,151 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun moveVideos(videos: List<VideoFile>, destinationFolderPath: String) {
-        videos.forEach { moveVideo(it, destinationFolderPath) }
+    fun moveVideos(
+        videos: List<VideoFile>,
+        destinationFolderPath: String,
+        onDone: (Int) -> Unit = {}
+    ) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            var movedCount = 0
+            val destFolder = File(destinationFolderPath)
+            if (!destFolder.exists()) destFolder.mkdirs()
+            videos.forEach { video ->
+                try {
+                    val sourceFile = File(video.filePath)
+                    val destFile = File(destFolder, sourceFile.name)
+                    if (sourceFile.renameTo(destFile)) {
+                        dao.updateVideo(
+                            video.copy(
+                                filePath = destFile.absolutePath,
+                                folderPath = destinationFolderPath,
+                                folderName = destFolder.name
+                            )
+                        )
+                        movedCount++
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            withContext(Dispatchers.Main) {
+                onDone(movedCount)
+            }
+        }
+    }
+
+    fun copyVideos(
+        videos: List<VideoFile>,
+        destinationFolderPath: String,
+        onDone: (Int) -> Unit = {}
+    ) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            var copiedCount = 0
+            val destFolder = File(destinationFolderPath)
+            if (!destFolder.exists()) destFolder.mkdirs()
+            val resolver = getApplication<Application>().contentResolver
+            val inserted = mutableListOf<VideoFile>()
+
+            videos.forEach { video ->
+                try {
+                    val sourceFile = File(video.filePath)
+                    val originalName = sourceFile.name.ifBlank { video.displayName }
+                    val dotIndex = originalName.lastIndexOf('.')
+                    val baseName = if (dotIndex > 0) originalName.substring(0, dotIndex) else originalName
+                    val ext = if (dotIndex > 0) originalName.substring(dotIndex) else ""
+
+                    var destFile = File(destFolder, originalName)
+                    var copyIndex = 1
+                    while (destFile.exists()) {
+                        val suffix = if (copyIndex == 1) " (copy)" else " (copy $copyIndex)"
+                        destFile = File(destFolder, "$baseName$suffix$ext")
+                        copyIndex++
+                    }
+
+                    val sourceUri = android.net.Uri.parse(video.uri)
+                    val ok = resolver.openInputStream(sourceUri)?.use { input ->
+                        destFile.outputStream().use { output -> input.copyTo(output) }
+                        true
+                    } ?: false
+
+                    if (ok) {
+                        inserted.add(
+                            video.copy(
+                                id = 0L,
+                                uri = android.net.Uri.fromFile(destFile).toString(),
+                                filePath = destFile.absolutePath,
+                                folderPath = destinationFolderPath,
+                                folderName = destFolder.name,
+                                displayName = destFile.name,
+                                dateAddedMs = System.currentTimeMillis(),
+                                lastPlayedPositionMs = 0L,
+                                lastPlayedTimestamp = null
+                            )
+                        )
+                        copiedCount++
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            if (inserted.isNotEmpty()) {
+                dao.insertVideos(inserted)
+                startStartupScan(forceRefresh = true)
+            }
+            withContext(Dispatchers.Main) {
+                onDone(copiedCount)
+            }
+        }
+    }
+
+    fun createPlaylistAndAddVideos(
+        name: String,
+        videos: List<VideoFile>,
+        onDone: (String, Int) -> Unit = { _, _ -> }
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank() || videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val playlistId = playlistDao.createPlaylist(trimmed)
+            videos.forEach { playlistDao.addVideoToPlaylist(playlistId, it.id) }
+            withContext(Dispatchers.Main) {
+                onDone(trimmed, videos.size)
+            }
+        }
+    }
+
+    fun addVideosToPlaylist(
+        playlist: Playlist,
+        videos: List<VideoFile>,
+        onDone: (String, Int) -> Unit = { _, _ -> }
+    ) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            videos.forEach { playlistDao.addVideoToPlaylist(playlist.id, it.id) }
+            withContext(Dispatchers.Main) {
+                onDone(playlist.name, videos.size)
+            }
+        }
+    }
+
+    fun getVideosInFolders(
+        folderPaths: List<String>,
+        onLoaded: (List<VideoFile>) -> Unit
+    ) {
+        if (folderPaths.isEmpty()) {
+            onLoaded(emptyList())
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val videos = folderPaths.flatMap { path ->
+                dao.getVideosByFolder(path).first()
+            }.distinctBy { it.id }
+            withContext(Dispatchers.Main) {
+                onLoaded(videos)
+            }
+        }
     }
 
     fun excludeFolderPaths(paths: List<String>) {
@@ -236,6 +446,61 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
+            }
+        }
+    }
+
+    fun copyVideo(video: VideoFile, destinationFolderPath: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = try {
+                val destFolder = File(destinationFolderPath)
+                if (!destFolder.exists()) destFolder.mkdirs()
+
+                val sourceFile = File(video.filePath)
+                val originalName = sourceFile.name.ifBlank { video.displayName }
+                val dotIndex = originalName.lastIndexOf('.')
+                val baseName = if (dotIndex > 0) originalName.substring(0, dotIndex) else originalName
+                val ext = if (dotIndex > 0) originalName.substring(dotIndex) else ""
+
+                var destFile = File(destFolder, originalName)
+                var copyIndex = 1
+                while (destFile.exists()) {
+                    val suffix = if (copyIndex == 1) " (copy)" else " (copy $copyIndex)"
+                    destFile = File(destFolder, "$baseName$suffix$ext")
+                    copyIndex++
+                }
+
+                val resolver = getApplication<Application>().contentResolver
+                val sourceUri = android.net.Uri.parse(video.uri)
+                val copied = resolver.openInputStream(sourceUri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                    true
+                } ?: false
+
+                if (copied) {
+                    val newVideo = video.copy(
+                        id = 0L,
+                        uri = android.net.Uri.fromFile(destFile).toString(),
+                        filePath = destFile.absolutePath,
+                        folderPath = destinationFolderPath,
+                        folderName = destFolder.name,
+                        displayName = destFile.name,
+                        dateAddedMs = System.currentTimeMillis(),
+                        lastPlayedPositionMs = 0L,
+                        lastPlayedTimestamp = null
+                    )
+                    dao.insertVideos(listOf(newVideo))
+                    startStartupScan(forceRefresh = true)
+                }
+                copied
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+            withContext(Dispatchers.Main) {
+                onResult(success)
             }
         }
     }

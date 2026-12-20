@@ -25,12 +25,14 @@ fun VibeDeleteConfirmDialog(
     onDismissRequest: () -> Unit
 ) {
     // Design Tokens
-    val glassSheetBg = Color(0xFF11161F)
-    val glassStroke = Color(0x14FFFFFF)
+    val obsidianSurface = Color(0xFF0D1519)
+    val obsidianOutline = Color(0xFF1E2C33)
+    val secondaryBg = Color(0xFF151D22)
+    val secondaryBorder = Color(0xFF243038)
     val accentRed = Color(0xFFFF5252)
     val accentRedDim = Color(0x29FF5252)
-    val textPrimary = Color(0xFFF8FAFC)
-    val textSecondary = Color(0xFF94A3B8)
+    val textPrimary = Color(0xFFF1F5F9)
+    val textSecondary = Color(0xFF8598A4)
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -41,9 +43,9 @@ fun VibeDeleteConfirmDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .wrapContentHeight(),
-            shape = RoundedCornerShape(22.dp),
-            color = glassSheetBg,
-            border = BorderStroke(1.dp, glassStroke),
+            shape = RoundedCornerShape(16.dp),
+            color = obsidianSurface,
+            border = BorderStroke(1.dp, obsidianOutline),
             shadowElevation = 16.dp
         ) {
             Column(
@@ -101,9 +103,9 @@ fun VibeDeleteConfirmDialog(
                     // Cancel Button
                     Surface(
                         onClick = onDismissRequest,
-                        color = Color.Transparent,
+                        color = secondaryBg,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, glassStroke)
+                        border = BorderStroke(1.dp, secondaryBorder)
                     ) {
                         Text(
                             text = "Cancel",

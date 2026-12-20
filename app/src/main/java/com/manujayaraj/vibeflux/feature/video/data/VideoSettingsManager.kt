@@ -23,6 +23,7 @@ class VideoSettingsManager(private val context: Context) {
         val SUBTITLE_FONT_SIZE_SP = floatPreferencesKey("subtitle_font_size_sp")
         val SUBTITLE_TEXT_COLOR = intPreferencesKey("subtitle_text_color")
         val SUBTITLE_BG_OPACITY = floatPreferencesKey("subtitle_bg_opacity")
+        val RECENT_STREAM_URLS = stringPreferencesKey("recent_stream_urls")
     }
 
     val scanHiddenAndNoMedia: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -67,6 +68,13 @@ class VideoSettingsManager(private val context: Context) {
 
     val subtitleBgOpacity: Flow<Float> = context.dataStore.data.map { preferences ->
         (preferences[SUBTITLE_BG_OPACITY] ?: 0.6f).coerceIn(0f, 1f)
+    }
+
+    val recentStreamUrls: Flow<List<String>> = context.dataStore.data.map { preferences ->
+        preferences[RECENT_STREAM_URLS]
+            ?.split("\n")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
     }
 
     suspend fun setScanHidden(enabled: Boolean) {
@@ -140,6 +148,25 @@ class VideoSettingsManager(private val context: Context) {
     suspend fun setSubtitleBgOpacity(opacity: Float) {
         context.dataStore.edit { preferences ->
             preferences[SUBTITLE_BG_OPACITY] = opacity.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun addRecentStreamUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return
+        context.dataStore.edit { preferences ->
+            val current = preferences[RECENT_STREAM_URLS]
+                ?.split("\n")
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+            val updated = (listOf(trimmed) + current.filterNot { it == trimmed }).take(10)
+            preferences[RECENT_STREAM_URLS] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentStreamUrls() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(RECENT_STREAM_URLS)
         }
     }
 }

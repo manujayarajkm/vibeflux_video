@@ -1,7 +1,9 @@
 package com.manujayaraj.vibeflux.feature.video.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,13 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitle
 import com.manujayaraj.vibeflux.util.NetworkUtils
 import com.manujayaraj.vibeflux.ui.components.VibeBadge
@@ -56,6 +57,9 @@ fun OnlineSubtitleSearchDialog(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val isOnline = remember { NetworkUtils.isOnline(context) }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(Unit) {
         if (initialQuery.isNotBlank() && results.isEmpty()) {
@@ -63,23 +67,31 @@ fun OnlineSubtitleSearchDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetMaxWidth = if (isLandscape) 720.dp else BottomSheetDefaults.SheetMaxWidth,
+        containerColor = ObsidianSurface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        dragHandle = null
     ) {
-        Surface(
+        Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 540.dp),
-            color = GlassSheetBg,
-            shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, GlassStroke)
+                .fillMaxWidth()
+                .then(
+                    if (isLandscape) {
+                        Modifier.widthIn(max = 720.dp).fillMaxHeight(0.92f)
+                    } else {
+                        Modifier.fillMaxHeight(0.85f)
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = ObsidianOutline,
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                )
+                .padding(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp)
-            ) {
                 // Header
                 Row(
                     modifier = Modifier
@@ -203,7 +215,6 @@ fun OnlineSubtitleSearchDialog(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -244,7 +255,7 @@ fun OnlineSubtitleItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {

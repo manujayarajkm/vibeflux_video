@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.manujayaraj.vibeflux.feature.video.ui.screens.AboutScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.FolderVideoListScreen
+import com.manujayaraj.vibeflux.feature.video.ui.screens.NetworkStreamScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.VideoFolderScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.VideoPlayerScreen
 import com.manujayaraj.vibeflux.feature.video.ui.screens.VideoScannerSettingsScreen
@@ -147,6 +148,9 @@ class VideoStudioActivity : ComponentActivity() {
                     onSettingsClick = {
                         navController.navigate("settings")
                     },
+                    onNetworkStreamClick = {
+                        navController.navigate("network_stream")
+                    },
                     viewModel = viewModel
                 )
             }
@@ -214,6 +218,41 @@ class VideoStudioActivity : ComponentActivity() {
             composable("about") {
                 AboutScreen(
                     onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable("network_stream") {
+                NetworkStreamScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onOpenStream = { streamUrl ->
+                        val encodedUrl = URLEncoder.encode(streamUrl, StandardCharsets.UTF_8.toString())
+                        navController.navigate("network_player/$encodedUrl")
+                    },
+                    viewModel = viewModel
+                )
+            }
+
+            composable(
+                route = "network_player/{streamUrl}",
+                arguments = listOf(navArgument("streamUrl") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val encodedUrl = backStackEntry.arguments?.getString("streamUrl") ?: ""
+                val streamUrl = URLDecoder.decode(encodedUrl, StandardCharsets.UTF_8.toString())
+                VideoPlayerScreen(
+                    folderPath = "network",
+                    videoId = -1L,
+                    directUri = Uri.parse(streamUrl),
+                    onBack = { navController.popBackStack() },
+                    onPlayerPipStateChanged = { playing, rational ->
+                        isPlayerActivelyPlaying = playing
+                        pipAspectRatio = rational
+                    },
+                    onBackgroundAudioChanged = { enabled ->
+                        isBackgroundAudioEnabled = enabled
+                    },
+                    onRegisterStopPlayback = { handler ->
+                        onStopPlaybackHandler = handler
+                    }
                 )
             }
         }

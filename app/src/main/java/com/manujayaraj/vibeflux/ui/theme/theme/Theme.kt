@@ -66,28 +66,45 @@ fun VibeFluxTheme(
 }
 
 @Composable
-fun ObsidianBackdrop(
+fun ObsidianBackground(
     amoledBlack: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (amoledBlack) AmoledBackground else ObsidianBackground)
-            .then(
-                if (!amoledBlack) {
-                    Modifier.background(
-                        Brush.radialGradient(
-                            colors = listOf(ObsidianRadialGlow, Color.Transparent),
-                            center = Offset(0f, 0f),
-                            radius = 1200f
-                        )
+        modifier = modifier.obsidianBackground(amoledBlack = amoledBlack),
+        content = content
+    )
+}
+
+fun Modifier.obsidianBackground(amoledBlack: Boolean = false): Modifier {
+    val base = if (amoledBlack) Color(0xFF000000) else Color(0xFF040A0E)
+    return this
+        .fillMaxSize()
+        .background(base)
+        .then(
+            if (!amoledBlack) {
+                Modifier.background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF0A1C22), Color.Transparent),
+                        radius = 1100f
                     )
-                } else {
-                    Modifier
-                }
-            ),
+                )
+            } else {
+                Modifier
+            }
+        )
+}
+
+@Composable
+fun ObsidianBackdrop(
+    amoledBlack: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    ObsidianBackground(
+        amoledBlack = amoledBlack,
+        modifier = modifier,
         content = content
     )
 }

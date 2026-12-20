@@ -43,19 +43,20 @@ fun RenameVideoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = GlassSheetBg,
+        containerColor = Color(0xFF0D1519),
+        shape = RoundedCornerShape(16.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(32.dp)
-                        .background(AccentCyanDim, RoundedCornerShape(8.dp)),
+                        .background(Color(0xFF0D323A), RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color(0xFF06B6D4), modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Text("Rename Video", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text("Rename Video", color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
             }
         },
         text = {
@@ -64,20 +65,20 @@ fun RenameVideoDialog(
                     value = name,
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("File Name", color = TextTertiary) },
+                    label = { Text("File Name", color = Color(0xFF8598A4)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = GlassStroke,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
+                        focusedBorderColor = Color(0xFF06B6D4),
+                        unfocusedBorderColor = Color(0xFF1E2C33),
+                        focusedTextColor = Color(0xFFF1F5F9),
+                        unfocusedTextColor = Color(0xFFF1F5F9)
                     )
                 )
                 if (extension.isNotEmpty()) {
                     Text(
                         text = "Extension: .$extension",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary,
+                        color = Color(0xFF8598A4),
                         modifier = Modifier.padding(top = 4.dp, start = 4.dp)
                     )
                 }
@@ -85,11 +86,11 @@ fun RenameVideoDialog(
         },
         confirmButton = {
             Button(
-                onClick = { 
+                onClick = {
                     val finalName = if (extension.isNotEmpty()) "$name.$extension" else name
-                    onSave(finalName) 
+                    onSave(finalName)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentCyan),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4)),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("SAVE", color = Color.Black, fontWeight = FontWeight.Bold)
@@ -97,7 +98,7 @@ fun RenameVideoDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCEL", color = TextSecondary)
+                Text("CANCEL", color = Color(0xFF8598A4))
             }
         }
     )
@@ -118,9 +119,9 @@ fun MoveVideoFolderPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 24.dp),
-            color = GlassSheetBg,
-            shape = RoundedCornerShape(22.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, GlassStroke)
+            color = Color(0xFF0D1519),
+            shape = RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E2C33))
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 // Header & Breadcrumbs
@@ -280,9 +281,10 @@ fun VideoInfoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = GlassSheetBg,
+        containerColor = Color(0xFF0D1519),
+        shape = RoundedCornerShape(16.dp),
         title = {
-            Text("File Information", color = TextPrimary, fontWeight = FontWeight.Bold)
+            Text("File Information", color = Color(0xFFF1F5F9), fontWeight = FontWeight.Bold)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

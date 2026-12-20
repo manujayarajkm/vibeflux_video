@@ -1,5 +1,6 @@
 package com.manujayaraj.vibeflux.feature.video.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -45,183 +46,236 @@ fun VideoScannerSettingsScreen(
 
     var showExcludeDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        containerColor = BgCanvas,
-        topBar = {
-            VibeTopBar(
-                title = "Scanner Settings",
-                navigationIcon = Icons.AutoMirrored.Rounded.ArrowBack,
-                onNavigationClick = onBackClick,
-                actions = {
-                    IconButton(onClick = onAboutClick) {
-                        Icon(
-                            Icons.Rounded.Info,
-                            contentDescription = "About",
-                            tint = ObsidianPrimary
-                        )
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = modifier
-                .padding(padding)
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            item {
-                SectionHeader("Media Scanner")
-            }
-
-            // Hidden Folders Toggle
-            item {
-                VibeGlassCard(modifier = Modifier.fillMaxWidth()) {
+    ObsidianBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF040A0E).copy(alpha = 0.92f))
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Scan hidden & .nomedia", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
-                            Text("Find videos in hidden directories", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
-                        Switch(
-                            checked = scanHidden,
-                            onCheckedChange = { viewModel.setScanHidden(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = AccentCyan,
-                                checkedTrackColor = AccentCyanDim,
-                                uncheckedThumbColor = TextSecondary,
-                                uncheckedTrackColor = GlassStroke
+                        IconButton(onClick = onBackClick, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color(0xFFF1F5F9)
                             )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Scanner Settings",
+                            color = Color(0xFFF1F5F9),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
                         )
+                        IconButton(onClick = onAboutClick, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = "About",
+                                tint = Color(0xFF06B6D4)
+                            )
+                        }
                     }
+                    HorizontalDivider(color = Color(0xFF1E2C33), thickness = 1.dp)
                 }
             }
+        ) { padding ->
+            LazyColumn(
+                modifier = modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                item {
+                    SectionHeader("Media Scanner")
+                }
 
-            // Excluded Folders Section
-            item {
-                VibeGlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column {
+                // Hidden Folders Toggle
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0D1519),
+                        border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Scan hidden & .nomedia", style = MaterialTheme.typography.bodyLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.SemiBold)
+                                Text("Find videos in hidden directories", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8598A4))
+                            }
+                            Switch(
+                                checked = scanHidden,
+                                onCheckedChange = { viewModel.setScanHidden(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF06B6D4),
+                                    uncheckedThumbColor = Color(0xFF8598A4),
+                                    uncheckedTrackColor = Color(0xFF151D22),
+                                    uncheckedBorderColor = Color(0xFF243038)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Excluded Folders Section
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0D1519),
+                        border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("Excluded Folders", style = MaterialTheme.typography.bodyLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.SemiBold)
+                                    Text("Paths to ignore during scan", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8598A4))
+                                }
+                                IconButton(onClick = { showExcludeDialog = true }) {
+                                    Icon(Icons.Rounded.Block, contentDescription = "Exclude Folder", tint = AccentRed)
+                                }
+                            }
+
+                            if (showExcludeDialog) {
+                                FolderExclusionDialog(
+                                    allFolders = detectedFolders,
+                                    excludedPaths = excludedFolders,
+                                    onDismiss = { showExcludeDialog = false },
+                                    onToggleFolder = { path, isExcluded ->
+                                        if (isExcluded) {
+                                            viewModel.excludeFolderPath(path)
+                                        } else {
+                                            viewModel.removeExcludedPath(path)
+                                        }
+                                    }
+                                )
+                            }
+
+                            if (excludedFolders.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                excludedFolders.forEach { path ->
+                                    FolderChip(
+                                        path = path,
+                                        icon = Icons.Rounded.FolderOff,
+                                        tint = Color(0xFF151D22),
+                                        onRemove = { viewModel.removeExcludedPath(path) }
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    "No folders excluded",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF8598A4),
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Rescan Button
+                item {
+                    Surface(
+                        onClick = { if (!isScanning) viewModel.rescanStorage() },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0D323A),
+                        border = BorderStroke(1.dp, Color(0xFF06B6D4)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isScanning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = Color(0xFF06B6D4),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    "Rescan Storage Now",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFFF1F5F9),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SectionHeader("Playback")
+                }
+
+                // Double Tap Seek
+                item {
+                    var showSeekDialog by remember { mutableStateOf(false) }
+
+                    Surface(
+                        onClick = { showSeekDialog = true },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF0D1519),
+                        border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text("Excluded Folders", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
-                                Text("Paths to ignore during scan", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text("Double-tap Seek Duration", style = MaterialTheme.typography.bodyLarge, color = Color(0xFFF1F5F9), fontWeight = FontWeight.SemiBold)
+                                Text("Current: ${seekSeconds}s", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8598A4))
                             }
-                            IconButton(onClick = { showExcludeDialog = true }) {
-                                Icon(Icons.Rounded.Block, contentDescription = "Exclude Folder", tint = AccentRed)
-                            }
-                        }
-                        
-                        if (showExcludeDialog) {
-                            FolderExclusionDialog(
-                                allFolders = detectedFolders,
-                                excludedPaths = excludedFolders,
-                                onDismiss = { showExcludeDialog = false },
-                                onToggleFolder = { path, isExcluded ->
-                                    if (isExcluded) {
-                                        viewModel.excludeFolderPath(path)
-                                    } else {
-                                        viewModel.removeExcludedPath(path)
-                                    }
-                                }
-                            )
-                        }
-                        
-                        if (excludedFolders.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            excludedFolders.forEach { path ->
-                                FolderChip(
-                                    path = path,
-                                    icon = Icons.Rounded.FolderOff,
-                                    tint = AccentRedDim,
-                                    onRemove = { viewModel.removeExcludedPath(path) }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF151D22),
+                                border = BorderStroke(1.dp, Color(0xFF243038))
+                            ) {
+                                Text(
+                                    "${seekSeconds}s",
+                                    color = Color(0xFF06B6D4),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
-                        } else {
-                            Text(
-                                "No folders excluded",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextTertiary,
-                                modifier = Modifier.padding(top = 8.dp)
-                            )
                         }
                     }
-                }
-            }
 
-            // Rescan Button
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(AccentCyan, AccentPurple)
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable(enabled = !isScanning) { viewModel.rescanStorage() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isScanning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = TextPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            "Rescan Storage Now",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = BgCanvas,
-                            fontWeight = FontWeight.Bold
+                    if (showSeekDialog) {
+                        SeekDurationDialog(
+                            currentValue = seekSeconds,
+                            onDismiss = { showSeekDialog = false },
+                            onSelect = {
+                                viewModel.setDoubleTapSeek(it)
+                                showSeekDialog = false
+                            }
                         )
                     }
-                }
-            }
-
-            item {
-                SectionHeader("Playback")
-            }
-
-            // Double Tap Seek
-            item {
-                var showSeekDialog by remember { mutableStateOf(false) }
-                
-                VibeGlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { showSeekDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text("Double-tap Seek Duration", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
-                            Text("Current: ${seekSeconds}s", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
-                        Text("${seekSeconds}s", color = AccentCyan, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (showSeekDialog) {
-                    SeekDurationDialog(
-                        currentValue = seekSeconds,
-                        onDismiss = { showSeekDialog = false },
-                        onSelect = { 
-                            viewModel.setDoubleTapSeek(it)
-                            showSeekDialog = false 
-                        }
-                    )
                 }
             }
         }
@@ -251,8 +305,8 @@ fun FolderChip(
     Surface(
         modifier = Modifier.padding(vertical = 4.dp),
         color = tint,
-        shape = RoundedCornerShape(8.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, GlassStroke)
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, Color(0xFF243038))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -296,9 +350,9 @@ fun FolderExclusionDialog(
                 .widthIn(max = 420.dp)
                 .heightIn(max = 480.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = GlassSheetBg,
-            border = androidx.compose.foundation.BorderStroke(1.dp, GlassStroke)
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF0D1519),
+            border = BorderStroke(1.dp, Color(0xFF1E2C33))
         ) {
             Column(
                 modifier = Modifier
@@ -425,9 +479,9 @@ fun SeekDurationDialog(
             modifier = Modifier
                 .widthIn(max = 360.dp)
                 .heightIn(max = 440.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = GlassSheetBg,
-            border = androidx.compose.foundation.BorderStroke(1.dp, GlassStroke)
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF0D1519),
+            border = BorderStroke(1.dp, Color(0xFF1E2C33))
         ) {
             Column(
                 modifier = Modifier

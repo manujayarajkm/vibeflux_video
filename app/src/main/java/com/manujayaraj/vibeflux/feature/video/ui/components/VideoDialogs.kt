@@ -25,18 +25,20 @@ fun ResumePlaybackDialog(
     onStartOver: () -> Unit
 ) {
     // Design Tokens
-    val glassSheetBg = Color(0xFF11161F)
-    val glassStroke = Color(0x14FFFFFF)
-    val accentCyan = Color(0xFF00E5FF)
-    val accentCyanDim = Color(0x2400E5FF)
-    val textPrimary = Color(0xFFF8FAFC)
-    val textSecondary = Color(0xFF94A3B8)
+    val obsidianSurface = Color(0xFF0D1519)
+    val obsidianOutline = Color(0xFF1E2C33)
+    val secondaryBg = Color(0xFF151D22)
+    val secondaryBorder = Color(0xFF243038)
+    val accentCyan = Color(0xFF06B6D4)
+    val accentCyanDim = Color(0xFF0D323A)
+    val textPrimary = Color(0xFFF1F5F9)
+    val textSecondary = Color(0xFF8598A4)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = glassSheetBg,
-            border = androidx.compose.foundation.BorderStroke(1.dp, glassStroke),
+            shape = RoundedCornerShape(16.dp),
+            color = obsidianSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, obsidianOutline),
             shadowElevation = 16.dp
         ) {
             Column(
@@ -91,9 +93,9 @@ fun ResumePlaybackDialog(
                     // Start Over Button
                     Surface(
                         onClick = onStartOver,
-                        color = Color.Transparent,
+                        color = secondaryBg,
                         shape = RoundedCornerShape(10.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, glassStroke)
+                        border = androidx.compose.foundation.BorderStroke(1.dp, secondaryBorder)
                     ) {
                         Text(
                             text = "Start Over",

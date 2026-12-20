@@ -55,13 +55,14 @@ fun AboutScreen(
         )
     }
 
-    ObsidianBackdrop {
+    ObsidianBackground {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                Surface(
-                    color = ObsidianSurface.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, ObsidianOutline)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF040A0E).copy(alpha = 0.92f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -70,21 +71,22 @@ fun AboutScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onBackClick) {
+                        IconButton(onClick = onBackClick, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = ObsidianOnSurface
+                                tint = Color(0xFFF1F5F9)
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "About",
-                            color = ObsidianOnSurface,
+                            color = Color(0xFFF1F5F9),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    HorizontalDivider(color = Color(0xFF1E2C33), thickness = 1.dp)
                 }
             }
         ) { padding ->
