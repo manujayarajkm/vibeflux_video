@@ -3,23 +3,36 @@ package com.manujayaraj.vibeflux.feature.video.data
 import android.content.ContentUris
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Environment
 import android.provider.MediaStore
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFileDao
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 class VideoMediaScannerRepository(
     private val context: Context,
     private val videoFileDao: VideoFileDao,
     private val settingsManager: VideoSettingsManager
 ) {
+
+    private companion object {
+        val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v", "ts")
+        const val MEDIA_SCAN_TIMEOUT_MS = 15_000L
+    }
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -29,6 +42,17 @@ class VideoMediaScannerRepository(
         try {
             val scanHiddenAndNoMedia = settingsManager.scanHiddenAndNoMedia.first()
             val excludedPaths = settingsManager.excludedFolderPaths.first()
+
+            if (forceRefresh) {
+                val candidatePaths = collectVideoPathsForRescan(
+                    scanHiddenAndNoMedia = scanHiddenAndNoMedia,
+                    excludedPaths = excludedPaths
+                )
+                if (candidatePaths.isNotEmpty()) {
+                    scanPathsWithMediaScanner(candidatePaths)
+                }
+            }
+
             val existingProgress = videoFileDao.getAllPlaybackProgress().associateBy { it.id }
 
             val videoList = mutableListOf<VideoFile>()
@@ -100,8 +124,75 @@ class VideoMediaScannerRepository(
         }
     }
 
-    suspend fun markVideoAsOpened(videoId: Long, position: Long) = withContext(Dispatchers.IO) {
+    suspend fun markVideoAsOpened(videoId: Long, position: Long) = withContext(NonCancellable + Dispatchers.IO) {
         videoFileDao.updatePlaybackProgress(videoId, position, System.currentTimeMillis())
+    }
+
+    suspend fun markVideoTimestamp(videoId: Long) = withContext(NonCancellable + Dispatchers.IO) {
+        videoFileDao.markAsOpened(videoId, System.currentTimeMillis())
+    }
+
+    private suspend fun collectVideoPathsForRescan(
+        scanHiddenAndNoMedia: Boolean,
+        excludedPaths: Set<String>
+    ): List<String> {
+        val standardDirs = listOfNotNull(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            File(Environment.getExternalStorageDirectory(), "Videos")
+        )
+        val roomDirs = videoFileDao.getAllFolderPaths()
+            .filter { it.isNotBlank() }
+            .map { File(it) }
+
+        val rootDirs = (standardDirs + roomDirs)
+            .filter { it.exists() && it.isDirectory }
+            .distinctBy { it.absolutePath }
+
+        val collectedPaths = LinkedHashSet<String>()
+        rootDirs.forEach { dir ->
+            runCatching {
+                dir.walkTopDown()
+                    .onEnter { subDir ->
+                        val path = subDir.absolutePath
+                        val isExcluded = excludedPaths.any { it.isNotEmpty() && path.startsWith(it) }
+                        if (isExcluded) return@onEnter false
+                        if (!scanHiddenAndNoMedia && (subDir.name.startsWith(".") || File(subDir, ".nomedia").exists())) {
+                            return@onEnter false
+                        }
+                        true
+                    }
+                    .filter { file ->
+                        file.isFile &&
+                            file.length() > 0L &&
+                            file.extension.lowercase(Locale.ROOT) in VIDEO_EXTENSIONS &&
+                            (scanHiddenAndNoMedia || !isHidden(file))
+                    }
+                    .forEach { file ->
+                        collectedPaths.add(file.absolutePath)
+                    }
+            }
+        }
+        return collectedPaths.toList()
+    }
+
+    private suspend fun scanPathsWithMediaScanner(paths: List<String>) {
+        if (paths.isEmpty()) return
+        withTimeoutOrNull(MEDIA_SCAN_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                val remaining = AtomicInteger(paths.size)
+                MediaScannerConnection.scanFile(
+                    context,
+                    paths.toTypedArray(),
+                    null
+                ) { _, _ ->
+                    if (remaining.decrementAndGet() <= 0 && continuation.isActive) {
+                        continuation.resume(Unit)
+                    }
+                }
+            }
+        }
     }
 
     private fun extractDurationFallback(context: Context, id: Long): Long {

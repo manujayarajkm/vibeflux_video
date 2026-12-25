@@ -128,6 +128,56 @@ fun VibeBadge(
     }
 }
 
+@Composable
+fun ObsidianSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier
+) {
+    SnackbarHost(
+        hostState = hostState,
+        modifier = modifier
+    ) { data ->
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF0D1519),
+            border = BorderStroke(1.dp, Color(0xFF1E2C33)),
+            shadowElevation = 8.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    color = Color(0xFFF1F5F9),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                data.visuals.actionLabel?.let { actionLabel ->
+                    Spacer(modifier = Modifier.width(12.dp))
+                    TextButton(
+                        onClick = { data.performAction() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            color = Color(0xFF22D3EE),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VibePullToRefreshBox(

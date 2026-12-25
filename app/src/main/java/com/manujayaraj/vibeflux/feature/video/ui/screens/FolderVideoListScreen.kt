@@ -146,7 +146,7 @@ fun FolderVideoListScreen(
     ObsidianBackground {
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = { ObsidianSnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 if (isMultiSelect) {
                     val allSelected = filteredVideos.isNotEmpty() && selectedIds.size >= filteredVideos.size
@@ -389,7 +389,11 @@ fun FolderVideoListScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        gridItems(filteredVideos, key = { it.id }) { video ->
+                        gridItems(
+                            items = filteredVideos,
+                            key = { it.id },
+                            contentType = { "video_item" }
+                        ) { video ->
                             val isSelected = video.id in selectedIds
                             VideoItem(
                                 video = video,
@@ -423,7 +427,11 @@ fun FolderVideoListScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredVideos, key = { it.id }) { video ->
+                        items(
+                            items = filteredVideos,
+                            key = { it.id },
+                            contentType = { "video_item" }
+                        ) { video ->
                             val isSelected = video.id in selectedIds
                             VideoItem(
                                 video = video,
@@ -654,24 +662,19 @@ fun VideoItem(
 ) {
     val context = LocalContext.current
     
-    val imageRequest = remember(video.uri, isScrolling) {
+    val cacheKey = "thumb_${video.id}_${video.size}"
+    val imageRequest = remember(video.id, video.size) {
         ImageRequest.Builder(context)
             .data(video.uri)
-            .apply {
-                if (isScrolling) {
-                    // While scrolling, only allow from cache to keep it smooth
-                    placeholderMemoryCacheKey(null as String?)
-                    memoryCachePolicy(CachePolicy.ENABLED)
-                    diskCachePolicy(CachePolicy.DISABLED)
-                } else {
-                    videoFrameMillis(if (video.durationMs > 10_000L) 5_000L else 1_000L)
-                    decoderFactory(VideoFrameDecoder.Factory())
-                    memoryCachePolicy(CachePolicy.ENABLED)
-                    diskCachePolicy(CachePolicy.ENABLED)
-                }
-            }
+            .memoryCacheKey(cacheKey)
+            .diskCacheKey(cacheKey)
+            .placeholderMemoryCacheKey(cacheKey)
+            .videoFrameMillis(if (video.durationMs > 10_000L) 5_000L else 1_000L)
+            .decoderFactory(VideoFrameDecoder.Factory())
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
             .precision(Precision.INEXACT)
-            .crossfade(true)
+            .crossfade(false)
             .size(480, 270)
             .build()
     }

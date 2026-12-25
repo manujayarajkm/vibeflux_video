@@ -17,3 +17,12 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# NewPipeExtractor / Mozilla Rhino desktop-JVM references not present on Android
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn org.mozilla.javascript.**
+
+# Keep Rhino & NewPipeExtractor classes used via reflection at runtime
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.schabi.newpipe.extractor.** { *; }

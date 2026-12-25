@@ -161,33 +161,62 @@ fun MoveVideoFolderPicker(
 
                         if (showCreateDialog) {
                             var newFolderName by remember { mutableStateOf("") }
-                            AlertDialog(
-                                onDismissRequest = { showCreateDialog = false },
-                                containerColor = GlassSheetBg,
-                                title = { Text("New Folder", color = TextPrimary) },
-                                text = {
-                                    OutlinedTextField(
-                                        value = newFolderName,
-                                        onValueChange = { newFolderName = it },
-                                        label = { Text("Folder Name") },
-                                        singleLine = true,
-                                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AccentCyan)
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        if (newFolderName.isNotBlank()) {
-                                            val newDir = File(currentDir, newFolderName)
-                                            if (!newDir.exists()) newDir.mkdirs()
-                                            currentDir = newDir
+                            Dialog(onDismissRequest = { showCreateDialog = false }) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(0xFF0D1519),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E2C33)),
+                                    shadowElevation = 16.dp
+                                ) {
+                                    Column(modifier = Modifier.padding(20.dp)) {
+                                        Text(
+                                            text = "New Folder",
+                                            color = Color(0xFFF1F5F9),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        OutlinedTextField(
+                                            value = newFolderName,
+                                            onValueChange = { newFolderName = it },
+                                            label = { Text("Folder Name", color = Color(0xFF8598A4)) },
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = Color(0xFF06B6D4),
+                                                unfocusedBorderColor = Color(0xFF1E2C33),
+                                                focusedTextColor = Color(0xFFF1F5F9),
+                                                unfocusedTextColor = Color(0xFFF1F5F9),
+                                                cursorColor = Color(0xFF06B6D4)
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(18.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            TextButton(onClick = { showCreateDialog = false }) {
+                                                Text("CANCEL", color = Color(0xFF8598A4))
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Button(
+                                                onClick = {
+                                                    if (newFolderName.isNotBlank()) {
+                                                        val newDir = File(currentDir, newFolderName)
+                                                        if (!newDir.exists()) newDir.mkdirs()
+                                                        currentDir = newDir
+                                                    }
+                                                    showCreateDialog = false
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4)),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text("CREATE", color = Color.Black, fontWeight = FontWeight.Bold)
+                                            }
                                         }
-                                        showCreateDialog = false
-                                    }) { Text("CREATE", color = AccentCyan) }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showCreateDialog = false }) { Text("CANCEL") }
+                                    }
                                 }
-                            )
+                            }
                         }
                     }
 

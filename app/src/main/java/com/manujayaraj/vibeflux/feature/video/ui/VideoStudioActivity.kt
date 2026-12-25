@@ -151,6 +151,9 @@ class VideoStudioActivity : ComponentActivity() {
                     onNetworkStreamClick = {
                         navController.navigate("network_stream")
                     },
+                    onAboutClick = {
+                        navController.navigate("about")
+                    },
                     viewModel = viewModel
                 )
             }
@@ -224,24 +227,33 @@ class VideoStudioActivity : ComponentActivity() {
             composable("network_stream") {
                 NetworkStreamScreen(
                     onBackClick = { navController.popBackStack() },
-                    onOpenStream = { streamUrl ->
-                        val encodedUrl = URLEncoder.encode(streamUrl, StandardCharsets.UTF_8.toString())
-                        navController.navigate("network_player/$encodedUrl")
+                    onOpenStream = { videoUrl, audioUrl, title ->
+                        val encodedVideo = URLEncoder.encode(videoUrl, StandardCharsets.UTF_8.toString())
+                        val encodedAudio = URLEncoder.encode(audioUrl.orEmpty(), StandardCharsets.UTF_8.toString())
+                        val encodedTitle = URLEncoder.encode(title.orEmpty(), StandardCharsets.UTF_8.toString())
+                        navController.navigate("network_player?videoUrl=$encodedVideo&audioUrl=$encodedAudio&title=$encodedTitle")
                     },
                     viewModel = viewModel
                 )
             }
 
             composable(
-                route = "network_player/{streamUrl}",
-                arguments = listOf(navArgument("streamUrl") { type = NavType.StringType })
+                route = "network_player?videoUrl={videoUrl}&audioUrl={audioUrl}&title={title}",
+                arguments = listOf(
+                    navArgument("videoUrl") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("audioUrl") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" }
+                )
             ) { backStackEntry ->
-                val encodedUrl = backStackEntry.arguments?.getString("streamUrl") ?: ""
-                val streamUrl = URLDecoder.decode(encodedUrl, StandardCharsets.UTF_8.toString())
+                val videoUrl = URLDecoder.decode(backStackEntry.arguments?.getString("videoUrl").orEmpty(), StandardCharsets.UTF_8.toString())
+                val audioUrl = URLDecoder.decode(backStackEntry.arguments?.getString("audioUrl").orEmpty(), StandardCharsets.UTF_8.toString()).ifBlank { null }
+                val title = URLDecoder.decode(backStackEntry.arguments?.getString("title").orEmpty(), StandardCharsets.UTF_8.toString()).ifBlank { null }
                 VideoPlayerScreen(
                     folderPath = "network",
                     videoId = -1L,
-                    directUri = Uri.parse(streamUrl),
+                    directUri = Uri.parse(videoUrl),
+                    directAudioUri = audioUrl?.let { Uri.parse(it) },
+                    directTitle = title,
                     onBack = { navController.popBackStack() },
                     onPlayerPipStateChanged = { playing, rational ->
                         isPlayerActivelyPlaying = playing

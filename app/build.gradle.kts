@@ -128,6 +128,7 @@ dependencies {
     implementation("io.coil-kt:coil-video:$coilVersion")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
     // Testing

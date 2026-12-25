@@ -35,8 +35,14 @@ interface VideoFileDao {
     @Query("SELECT * FROM video_files WHERE displayName LIKE '%' || :query || '%' ORDER BY dateAddedMs DESC")
     fun searchVideos(query: String): Flow<List<VideoFile>>
 
+    @Query("SELECT DISTINCT folderPath FROM video_files")
+    suspend fun getAllFolderPaths(): List<String>
+
     @Query("UPDATE video_files SET lastPlayedPositionMs = :position, lastPlayedTimestamp = :timestamp WHERE id = :id")
     suspend fun updatePlaybackProgress(id: Long, position: Long, timestamp: Long)
+
+    @Query("UPDATE video_files SET lastPlayedTimestamp = :timestamp WHERE id = :id")
+    suspend fun markAsOpened(id: Long, timestamp: Long)
 
     @Query("UPDATE video_files SET lastPlayedTimestamp = NULL, lastPlayedPositionMs = 0 WHERE id = :videoId")
     suspend fun clearFromContinueWatching(videoId: Long)

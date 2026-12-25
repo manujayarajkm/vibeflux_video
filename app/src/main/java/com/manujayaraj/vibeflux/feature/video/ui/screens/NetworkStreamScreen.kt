@@ -29,21 +29,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.manujayaraj.vibeflux.feature.video.data.network.ResolvedStream
+import com.manujayaraj.vibeflux.feature.video.data.network.StreamUrlResolver
 import com.manujayaraj.vibeflux.feature.video.ui.viewmodel.VideoViewModel
 import com.manujayaraj.vibeflux.ui.theme.ObsidianBackdrop
+import kotlinx.coroutines.launch
 
 @Composable
 fun NetworkStreamScreen(
     onBackClick: () -> Unit,
-    onOpenStream: (String) -> Unit,
+    onOpenStream: (videoUrl: String, audioUrl: String?, title: String?) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: VideoViewModel = viewModel()
 ) {
     val amoledBlack by viewModel.amoledBlack.collectAsState()
     val recentStreams by viewModel.recentStreamUrls.collectAsState()
     val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val streamUrlResolver = remember { StreamUrlResolver() }
 
     var urlInput by remember { mutableStateOf("") }
+    var isResolving by remember { mutableStateOf(false) }
+    var resolveError by remember { mutableStateOf<String?>(null) }
+
     val trimmedUrl = urlInput.trim()
     val isValidUrl = remember(trimmedUrl) {
         val lower = trimmedUrl.lowercase()
@@ -54,9 +62,23 @@ fun NetworkStreamScreen(
     val launchStream: (String) -> Unit = { raw ->
         val clean = raw.trim()
         val lower = clean.lowercase()
-        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("rtsp://")) {
-            viewModel.addRecentStreamUrl(clean)
-            onOpenStream(clean)
+        if (!isResolving && (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("rtsp://"))) {
+            isResolving = true
+            resolveError = null
+            scope.launch {
+                val result = streamUrlResolver.resolve(clean)
+                isResolving = false
+                result.onSuccess { resolved ->
+                    viewModel.addRecentStreamUrl(clean)
+                    when (resolved) {
+                        is ResolvedStream.Direct -> onOpenStream(resolved.url, null, resolved.title)
+                        is ResolvedStream.Single -> onOpenStream(resolved.videoUrl, null, resolved.title)
+                        is ResolvedStream.Merged -> onOpenStream(resolved.videoUrl, resolved.audioUrl, resolved.title)
+                    }
+                }.onFailure { error ->
+                    resolveError = error.message ?: "Unable to resolve stream URL."
+                }
+            }
         }
     }
 
@@ -166,7 +188,11 @@ fun NetworkStreamScreen(
 
                             OutlinedTextField(
                                 value = urlInput,
-                                onValueChange = { urlInput = it },
+                                onValueChange = {
+                                    urlInput = it
+                                    resolveError = null
+                                },
+                                enabled = !isResolving,
                                 placeholder = {
                                     Text(
                                         text = "https://example.com/video.mp4",
@@ -175,7 +201,7 @@ fun NetworkStreamScreen(
                                     )
                                 },
                                 singleLine = true,
-                                isError = showValidationError,
+                                isError = showValidationError || resolveError != null,
                                 shape = RoundedCornerShape(14.dp),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Uri,
@@ -198,8 +224,13 @@ fun NetworkStreamScreen(
                                 ),
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (urlInput.isNotEmpty()) {
-                                            IconButton(onClick = { urlInput = "" }) {
+                                        if (urlInput.isNotEmpty() && !isResolving) {
+                                            IconButton(
+                                                onClick = {
+                                                    urlInput = ""
+                                                    resolveError = null
+                                                }
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
                                                     contentDescription = "Clear",
@@ -209,9 +240,11 @@ fun NetworkStreamScreen(
                                             }
                                         }
                                         IconButton(
+                                            enabled = !isResolving,
                                             onClick = {
                                                 clipboardManager.getText()?.text?.let { pasted ->
                                                     urlInput = pasted.trim()
+                                                    resolveError = null
                                                 }
                                             }
                                         ) {
@@ -227,13 +260,67 @@ fun NetworkStreamScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            if (showValidationError) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "URL must start with http://, https://, or rtsp://",
-                                    color = Color(0xFFEF4444),
-                                    fontSize = 11.sp
-                                )
+                            val errorMessage = when {
+                                showValidationError -> "URL must start with http://, https://, or rtsp://"
+                                resolveError != null -> resolveError
+                                else -> null
+                            }
+
+                            if (errorMessage != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF151D22),
+                                    border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = Color(0xFFEF4444),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = errorMessage,
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isResolving) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF0D323A).copy(alpha = 0.55f),
+                                    border = BorderStroke(1.dp, Color(0xFF06B6D4).copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = Color(0xFF06B6D4),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            text = "Resolving stream...",
+                                            color = Color(0xFF22D3EE),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -242,14 +329,15 @@ fun NetworkStreamScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
                             ) {
+                                val canSubmit = isValidUrl && !isResolving
                                 Surface(
-                                    onClick = { if (isValidUrl) launchStream(trimmedUrl) },
-                                    enabled = isValidUrl,
+                                    onClick = { if (canSubmit) launchStream(trimmedUrl) },
+                                    enabled = canSubmit,
                                     shape = RoundedCornerShape(50),
-                                    color = if (isValidUrl) Color(0xFF0D323A) else Color(0xFF151D22),
+                                    color = if (canSubmit) Color(0xFF0D323A) else Color(0xFF151D22),
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isValidUrl) Color(0xFF06B6D4) else Color(0xFF243038)
+                                        if (canSubmit) Color(0xFF06B6D4) else Color(0xFF243038)
                                     )
                                 ) {
                                     Row(
@@ -260,12 +348,12 @@ fun NetworkStreamScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = null,
-                                            tint = if (isValidUrl) Color(0xFF22D3EE) else Color(0xFF8598A4).copy(alpha = 0.6f),
+                                            tint = if (canSubmit) Color(0xFF22D3EE) else Color(0xFF8598A4).copy(alpha = 0.6f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "Open Stream",
-                                            color = if (isValidUrl) Color(0xFF22D3EE) else Color(0xFF8598A4).copy(alpha = 0.6f),
+                                            text = if (isResolving) "Resolving..." else "Open Stream",
+                                            color = if (canSubmit) Color(0xFF22D3EE) else Color(0xFF8598A4).copy(alpha = 0.6f),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -359,6 +447,7 @@ fun NetworkStreamScreen(
                 } else {
                     items(recentStreams) { streamUrl ->
                         Surface(
+                            enabled = !isResolving,
                             onClick = {
                                 urlInput = streamUrl
                                 launchStream(streamUrl)

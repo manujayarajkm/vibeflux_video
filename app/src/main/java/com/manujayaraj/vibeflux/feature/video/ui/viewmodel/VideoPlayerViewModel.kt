@@ -32,13 +32,19 @@ import com.manujayaraj.vibeflux.feature.video.data.subtitle.OnlineSubtitleReposi
 import com.manujayaraj.vibeflux.feature.video.data.subtitle.ProviderStatus
 import com.manujayaraj.vibeflux.feature.video.data.subtitle.SubtitleDownloader
 import com.manujayaraj.vibeflux.feature.video.service.VideoPlaybackService
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -164,6 +170,8 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var player: Player? = null
     private var hasPlaybackStarted: Boolean = false
     private var expectedStartPositionMs: Long = 0L
+    private var progressSyncJob: Job? = null
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         connectToService()
@@ -240,14 +248,17 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun onLifecyclePause(isInPiPMode: Boolean) {
-        val currentPos = player?.currentPosition ?: 0L
+        val activePlayer = player ?: _mediaController.value
+        val currentPos = activePlayer?.currentPosition ?: 0L
         _currentVideo.value?.let { saveProgress(it.id, currentPos) }
         if (!isInPiPMode && !backgroundAudioEnabled.value) {
+            stopPeriodicProgressSync()
             player?.pause()
         }
     }
 
     fun pauseAndStopPlayback() {
+        stopPeriodicProgressSync()
         val activePlayer = player ?: _mediaController.value
         val currentPos = activePlayer?.currentPosition ?: 0L
         _currentVideo.value?.let { saveProgress(it.id, currentPos) }
@@ -258,6 +269,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopAndClearPlayback() {
+        stopPeriodicProgressSync()
         val activePlayer = player ?: _mediaController.value
         val currentPos = activePlayer?.currentPosition ?: 0L
         _currentVideo.value?.let { saveProgress(it.id, currentPos) }
@@ -277,28 +289,32 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
     suspend fun loadSeekThumbnail(positionMs: Long): Bitmap? =
         seekThumbnailProvider.getThumbnail(positionMs)
 
-    fun initExternalUri(uri: Uri) {
+    fun initExternalUri(uri: Uri, audioUri: Uri? = null, title: String? = null) {
         viewModelScope.launch {
             val context = getApplication<Application>()
-            var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Video"
+            var displayName = title?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')
+                ?: "Video"
             var filePath = ""
 
-            if (uri.scheme == "file") {
-                filePath = uri.path ?: ""
-                displayName = File(filePath).name
-            } else if (uri.scheme == "content") {
-                try {
-                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                            if (nameIndex != -1) {
-                                val name = cursor.getString(nameIndex)
-                                if (!name.isNullOrBlank()) displayName = name
+            if (title.isNullOrBlank()) {
+                if (uri.scheme == "file") {
+                    filePath = uri.path ?: ""
+                    displayName = File(filePath).name
+                } else if (uri.scheme == "content") {
+                    try {
+                        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (nameIndex != -1) {
+                                    val name = cursor.getString(nameIndex)
+                                    if (!name.isNullOrBlank()) displayName = name
+                                }
                             }
                         }
+                    } catch (e: Exception) {
+                        // Ignore and fallback to uri segment
                     }
-                } catch (e: Exception) {
-                    // Ignore and fallback to uri segment
                 }
             }
 
@@ -339,9 +355,20 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             seekThumbnailProvider.setDataSource(uri)
 
             withController { activePlayer ->
-                activePlayer.setMediaItem(mediaItem, 0L)
-                activePlayer.prepare()
-                activePlayer.play()
+                if (audioUri != null) {
+                    activePlayer.sendCustomCommand(
+                        SessionCommand(VideoPlaybackService.ACTION_PLAY_MERGED_STREAM, Bundle.EMPTY),
+                        Bundle().apply {
+                            putString(VideoPlaybackService.EXTRA_VIDEO_URI, uri.toString())
+                            putString(VideoPlaybackService.EXTRA_AUDIO_URI, audioUri.toString())
+                            putString(VideoPlaybackService.EXTRA_STREAM_TITLE, displayName)
+                        }
+                    )
+                } else {
+                    activePlayer.setMediaItem(mediaItem, 0L)
+                    activePlayer.prepare()
+                    activePlayer.play()
+                }
             }
         }
     }
@@ -375,6 +402,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             if (initialVideo != null && initialMediaItem != null) {
                 _currentVideo.value = initialVideo
                 _playlist.value = listOf(initialVideo)
+                markVideoOpened(initialVideo.id)
                 seekThumbnailProvider.setDataSource(Uri.fromFile(File(initialVideo.filePath)))
 
                 val savedPos = initialVideo.lastPlayedPositionMs
@@ -456,6 +484,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 if (index in _playlist.value.indices) {
                     val video = _playlist.value[index]
                     _currentVideo.value = video
+                    markVideoOpened(video.id)
                     viewModelScope.launch {
                         seekThumbnailProvider.setDataSource(Uri.fromFile(File(video.filePath)))
                     }
@@ -467,9 +496,20 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && player.playbackState == Player.STATE_READY) {
-                    if (expectedStartPositionMs <= 0L || player.currentPosition >= expectedStartPositionMs - 1_000L) {
+                if (isPlaying) {
+                    if (player.playbackState == Player.STATE_READY &&
+                        (expectedStartPositionMs <= 0L || player.currentPosition >= expectedStartPositionMs - 1_000L)
+                    ) {
                         hasPlaybackStarted = true
+                    }
+                    _currentVideo.value?.let { markVideoOpened(it.id) }
+                    startPeriodicProgressSync()
+                } else {
+                    stopPeriodicProgressSync()
+                    _currentVideo.value?.let { video ->
+                        if (player.playbackState != Player.STATE_IDLE) {
+                            saveProgress(video.id, player.currentPosition)
+                        }
                     }
                 }
             }
@@ -640,23 +680,56 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun markVideoOpened(videoId: Long) {
+        if (videoId <= 0L) return
+        persistenceScope.launch {
+            withContext(NonCancellable) {
+                repository.markVideoTimestamp(videoId)
+            }
+        }
+    }
+
+    private fun startPeriodicProgressSync() {
+        if (progressSyncJob?.isActive == true) return
+        progressSyncJob = viewModelScope.launch {
+            while (isActive) {
+                delay(5_000L)
+                val activePlayer = player ?: _mediaController.value
+                val video = _currentVideo.value
+                if (activePlayer != null && video != null && video.id > 0L && activePlayer.isPlaying) {
+                    val pos = activePlayer.currentPosition
+                    if (pos > 0L) {
+                        saveProgress(video.id, pos)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopPeriodicProgressSync() {
+        progressSyncJob?.cancel()
+        progressSyncJob = null
+    }
+
     fun saveProgress(videoId: Long, position: Long, force: Boolean = false) {
         if (videoId <= 0L) return
         if (!force) {
             if (!hasPlaybackStarted) return
             if (position <= 0L && expectedStartPositionMs > 0L) return
         }
-        viewModelScope.launch {
-            val video = _playlist.value.find { it.id == videoId }
-                ?: _currentVideo.value?.takeIf { it.id == videoId }
-            val effectiveDuration = (video?.durationMs ?: 0L).takeIf { it > 0L }
-                ?: (player?.duration?.takeIf { it > 0L } ?: 0L)
-            val finalPosition = if (effectiveDuration > 5_000L && position >= (effectiveDuration - 5_000L)) {
-                0L
-            } else {
-                position.coerceAtLeast(0L)
+        val video = _playlist.value.find { it.id == videoId }
+            ?: _currentVideo.value?.takeIf { it.id == videoId }
+        val effectiveDuration = (video?.durationMs ?: 0L).takeIf { it > 0L }
+            ?: (player?.duration?.takeIf { it > 0L } ?: 0L)
+        val finalPosition = if (effectiveDuration > 5_000L && position >= (effectiveDuration - 5_000L)) {
+            0L
+        } else {
+            position.coerceAtLeast(0L)
+        }
+        persistenceScope.launch {
+            withContext(NonCancellable) {
+                repository.markVideoAsOpened(videoId, finalPosition)
             }
-            repository.markVideoAsOpened(videoId, finalPosition)
         }
     }
 
@@ -754,6 +827,7 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
+        stopPeriodicProgressSync()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         sidecarHelper.release()

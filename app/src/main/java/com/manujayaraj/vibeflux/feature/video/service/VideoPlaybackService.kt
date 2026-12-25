@@ -33,6 +33,10 @@ class VideoPlaybackService : MediaSessionService() {
         const val ACTION_SET_AUDIO_ENHANCEMENT = "com.manujayaraj.vibeflux.ACTION_SET_AUDIO_ENHANCEMENT"
         const val EXTRA_BOOST_PERCENT = "boost_percent"
         const val EXTRA_NIGHT_MODE = "night_mode"
+        const val ACTION_PLAY_MERGED_STREAM = "com.manujayaraj.vibeflux.ACTION_PLAY_MERGED_STREAM"
+        const val EXTRA_VIDEO_URI = "video_uri"
+        const val EXTRA_AUDIO_URI = "audio_uri"
+        const val EXTRA_STREAM_TITLE = "stream_title"
     }
 
     private lateinit var playerController: VideoPlayerController
@@ -81,6 +85,7 @@ class VideoPlaybackService : MediaSessionService() {
                 .add(SessionCommand(ACTION_SWITCH_DECODER, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_INJECT_SUBTITLE, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_SET_AUDIO_ENHANCEMENT, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_PLAY_MERGED_STREAM, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -116,6 +121,19 @@ class VideoPlaybackService : MediaSessionService() {
                     val boostPercent = args.getInt(EXTRA_BOOST_PERCENT, 0)
                     val nightMode = args.getBoolean(EXTRA_NIGHT_MODE, false)
                     playerController.setAudioEnhancement(boostPercent, nightMode)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                ACTION_PLAY_MERGED_STREAM -> {
+                    val videoUriStr = args.getString(EXTRA_VIDEO_URI)
+                    val audioUriStr = args.getString(EXTRA_AUDIO_URI)
+                    val title = args.getString(EXTRA_STREAM_TITLE)
+                    if (!videoUriStr.isNullOrBlank() && !audioUriStr.isNullOrBlank()) {
+                        playerController.playMergedStream(
+                            Uri.parse(videoUriStr),
+                            Uri.parse(audioUriStr),
+                            title
+                        )
+                    }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
             }

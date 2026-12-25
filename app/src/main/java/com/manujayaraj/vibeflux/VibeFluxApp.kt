@@ -37,7 +37,7 @@ class VibeFluxApp : Application(), ImageLoaderFactory {
                 }
                 add(VideoFrameDecoder.Factory())
             }
-            .crossfade(true)
+            .crossfade(false)
             .build()
     }
 

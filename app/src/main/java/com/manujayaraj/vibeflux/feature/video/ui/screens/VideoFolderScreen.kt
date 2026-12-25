@@ -54,6 +54,7 @@ import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFolder
 import com.manujayaraj.vibeflux.feature.video.ui.components.VibeDeleteConfirmDialog
 import com.manujayaraj.vibeflux.feature.video.ui.viewmodel.VideoViewModel
+import com.manujayaraj.vibeflux.ui.components.ObsidianSnackbarHost
 import com.manujayaraj.vibeflux.ui.components.VibeBadge
 import com.manujayaraj.vibeflux.ui.components.VibeGlassCard
 import com.manujayaraj.vibeflux.ui.components.VibePullToRefreshBox
@@ -70,6 +71,7 @@ fun VideoFolderScreen(
     onVideoClick: (VideoFile) -> Unit,
     onSettingsClick: () -> Unit,
     onNetworkStreamClick: () -> Unit = {},
+    onAboutClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: VideoViewModel = viewModel()
 ) {
@@ -150,7 +152,7 @@ fun VideoFolderScreen(
     ObsidianBackground(modifier = modifier) {
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = { ObsidianSnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 if (isMultiSelect) {
                     val allSelected = folders.isNotEmpty() && selectedFolderPaths.size >= folders.size
@@ -238,82 +240,89 @@ fun VideoFolderScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .shadow(10.dp, RoundedCornerShape(10.dp), spotColor = Color(0xFF06B6D4), ambientColor = Color(0xFF06B6D4))
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0D323A))
-                                .border(1.dp, Color(0xFF06B6D4), RoundedCornerShape(10.dp))
-                                .clickable { onBackClick() },
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = "VibeFlux",
-                                tint = Color(0xFF06B6D4),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Text(
-                            text = "VIBEFLUX",
-                            color = Color(0xFFF1F5F9),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 2.sp
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(18.dp)
-                                .background(Color(0xFF1E2C33))
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF151D22),
-                            border = BorderStroke(1.dp, Color(0xFF243038))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .shadow(10.dp, RoundedCornerShape(10.dp), spotColor = Color(0xFF06B6D4), ambientColor = Color(0xFF06B6D4))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF0D323A))
+                                    .border(1.dp, Color(0xFF06B6D4), RoundedCornerShape(10.dp))
+                                    .clickable { onBackClick() },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF06B6D4))
-                                )
-                                Text(
-                                    text = "${folders.size} folders · $totalVideosCount videos",
-                                    color = Color(0xFF8598A4),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = "VibeFlux",
+                                    tint = Color(0xFF06B6D4),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                        }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Text(
+                                text = "VIBEFLUX",
+                                color = Color(0xFFF1F5F9),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 2.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(18.dp)
+                                    .background(Color(0xFF1E2C33))
+                            )
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Surface(
+                                modifier = Modifier.weight(1f, fill = false),
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF151D22),
+                                border = BorderStroke(1.dp, Color(0xFF243038))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF06B6D4))
+                                    )
+                                    Text(
+                                        text = "${folders.size} folders · $totalVideosCount videos",
+                                        color = Color(0xFF8598A4),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
                         IconButton(
                             onClick = {
                                 isSearchOpen = !isSearchOpen
                                 if (!isSearchOpen) viewModel.updateSearchQuery("")
                             },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 if (isSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
@@ -324,7 +333,7 @@ fun VideoFolderScreen(
 
                         IconButton(
                             onClick = { viewModel.toggleGridView() },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 if (isGridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
@@ -335,7 +344,7 @@ fun VideoFolderScreen(
 
                         IconButton(
                             onClick = { isSelectionMode = true },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.Checklist,
@@ -346,7 +355,7 @@ fun VideoFolderScreen(
 
                         IconButton(
                             onClick = onSettingsClick,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.Settings,
@@ -355,46 +364,26 @@ fun VideoFolderScreen(
                             )
                         }
 
-                        var showOverflowMenu by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(
-                                onClick = { showOverflowMenu = true },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.MoreVert,
-                                    contentDescription = "More options",
-                                    tint = Color(0xFFF1F5F9)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showOverflowMenu,
-                                onDismissRequest = { showOverflowMenu = false },
-                                containerColor = Color(0xFF0D1519),
-                                border = BorderStroke(1.dp, Color(0xFF1E2C33)),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Network Stream",
-                                            color = Color(0xFFF1F5F9),
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.WifiTethering,
-                                            contentDescription = null,
-                                            tint = Color(0xFF06B6D4)
-                                        )
-                                    },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onNetworkStreamClick()
-                                    }
-                                )
-                            }
+                        IconButton(
+                            onClick = onNetworkStreamClick,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Language,
+                                contentDescription = "Network Stream",
+                                tint = Color(0xFFF1F5F9)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onAboutClick,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = "About",
+                                tint = Color(0xFFF1F5F9)
+                            )
                         }
                     }
                     HorizontalDivider(color = Color(0xFF1E2C33), thickness = 1.dp)
@@ -1015,20 +1004,29 @@ fun ContinueWatchingSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(videos, key = { it.id }) { video ->
+            items(
+                items = videos,
+                key = { it.id },
+                contentType = { "video_item" }
+            ) { video ->
                 val hasProgress = video.durationMs > 0L && video.lastPlayedPositionMs > 0L
                 val progress = if (hasProgress) {
                     (video.lastPlayedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
                 val isWatched = hasProgress && progress >= 0.95f
-                val imageRequest = remember(video.uri) {
+                val cacheKey = "thumb_${video.id}_${video.size}"
+                val imageRequest = remember(video.id, video.size) {
                     ImageRequest.Builder(context)
                         .data(video.uri)
+                        .memoryCacheKey(cacheKey)
+                        .diskCacheKey(cacheKey)
+                        .placeholderMemoryCacheKey(cacheKey)
                         .videoFrameMillis(video.lastPlayedPositionMs.coerceAtLeast(1000L))
                         .decoderFactory(VideoFrameDecoder.Factory())
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .precision(Precision.INEXACT)
+                        .crossfade(false)
                         .size(480, 270)
                         .build()
                 }

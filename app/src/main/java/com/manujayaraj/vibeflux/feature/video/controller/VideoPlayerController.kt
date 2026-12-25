@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -15,6 +16,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -259,6 +261,32 @@ class VideoPlayerController(private val context: Context) {
         releaseLoudnessEnhancer()
         exoPlayer?.release()
         exoPlayer = null
+    }
+
+    fun playMergedStream(videoUri: Uri, audioUri: Uri, title: String?) {
+        val activePlayer = exoPlayer ?: return
+        val dataSourceFactory = DefaultDataSource.Factory(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val videoItem = MediaItem.Builder()
+            .setUri(videoUri)
+            .setMediaId(videoUri.toString())
+            .apply {
+                if (!title.isNullOrBlank()) {
+                    setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+                }
+            }
+            .build()
+        val audioItem = MediaItem.Builder()
+            .setUri(audioUri)
+            .setMediaId(audioUri.toString())
+            .build()
+        val mergedSource = MergingMediaSource(
+            mediaSourceFactory.createMediaSource(videoItem),
+            mediaSourceFactory.createMediaSource(audioItem)
+        )
+        activePlayer.setMediaSource(mergedSource)
+        activePlayer.prepare()
+        activePlayer.play()
     }
 
     /**

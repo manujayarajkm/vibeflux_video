@@ -112,6 +112,8 @@ fun VideoPlayerScreen(
     folderPath: String,
     videoId: Long,
     directUri: Uri? = null,
+    directAudioUri: Uri? = null,
+    directTitle: String? = null,
     startFromBeginning: Boolean = false,
     onBack: () -> Unit,
     onPlayerPipStateChanged: (Boolean, Rational) -> Unit = { _, _ -> },
@@ -176,7 +178,7 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(Unit) {
         if (directUri != null) {
-            viewModel.initExternalUri(directUri)
+            viewModel.initExternalUri(directUri, directAudioUri, directTitle)
         } else {
             viewModel.initPlaylist(folderPath, videoId, startFromBeginning)
         }
