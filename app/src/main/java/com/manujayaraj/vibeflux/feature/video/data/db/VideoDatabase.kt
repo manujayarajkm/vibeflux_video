@@ -49,7 +49,7 @@ data class PlaylistVideoCrossRef(
 
 @Database(
     entities = [VideoFile::class, Playlist::class, PlaylistVideoCrossRef::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class VideoDatabase : RoomDatabase() {
@@ -95,6 +95,13 @@ abstract class VideoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE video_files ADD COLUMN hasBeenOpened INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE video_files SET hasBeenOpened = 1 WHERE lastPlayedTimestamp IS NOT NULL")
+            }
+        }
+
         fun getDatabase(context: Context): VideoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -102,7 +109,7 @@ abstract class VideoDatabase : RoomDatabase() {
                     VideoDatabase::class.java,
                     "video_studio_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

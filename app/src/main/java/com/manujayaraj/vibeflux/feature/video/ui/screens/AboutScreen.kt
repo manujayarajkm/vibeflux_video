@@ -2,6 +2,7 @@ package com.manujayaraj.vibeflux.feature.video.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,9 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -113,23 +116,24 @@ fun AboutScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(76.dp)
                                     .shadow(
                                         elevation = 16.dp,
-                                        shape = RoundedCornerShape(18.dp),
-                                        ambientColor = ObsidianPrimary,
-                                        spotColor = ObsidianPrimary
+                                        shape = RoundedCornerShape(20.dp),
+                                        ambientColor = Color(0xFF06B6D4),
+                                        spotColor = Color(0xFF06B6D4)
                                     )
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(ObsidianPrimaryContainer)
-                                    .border(1.dp, ObsidianPrimary, RoundedCornerShape(18.dp)),
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color(0xFF0D1519))
+                                    .border(1.dp, Color(0xFF06B6D4).copy(alpha = 0.6f), RoundedCornerShape(20.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = ObsidianPrimary,
-                                    modifier = Modifier.size(34.dp)
+                                Image(
+                                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                                    contentDescription = "VibeFlux Logo",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .scale(1.45f)
                                 )
                             }
 

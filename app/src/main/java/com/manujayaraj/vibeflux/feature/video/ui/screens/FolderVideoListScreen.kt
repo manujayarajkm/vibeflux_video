@@ -755,11 +755,11 @@ fun VideoItem(
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .height(3.dp)
-                                .background(Color.Black.copy(alpha = 0.55f))
+                                .background(Color(0xFF1E2C33))
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(if (isWatched) 1f else progress)
+                                    .fillMaxWidth(progress)
                                     .fillMaxHeight()
                                     .background(Color(0xFF06B6D4))
                             )
@@ -829,11 +829,11 @@ fun VideoItem(
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .height(3.dp)
-                                .background(Color.Black.copy(alpha = 0.55f))
+                                .background(Color(0xFF1E2C33))
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(if (isWatched) 1f else progress)
+                                    .fillMaxWidth(progress)
                                     .fillMaxHeight()
                                     .background(Color(0xFF06B6D4))
                             )
@@ -1039,10 +1039,7 @@ private fun AddToPlaylistSheet(
     }
 }
 
-private fun isNewVideo(video: VideoFile): Boolean {
-    return video.lastPlayedTimestamp == null &&
-        (System.currentTimeMillis() - video.dateAddedMs) <= 172_800_000L
-}
+private fun isNewVideo(video: VideoFile): Boolean = video.isNew()
 
 @Composable
 fun NewVideoBadge(modifier: Modifier = Modifier) {

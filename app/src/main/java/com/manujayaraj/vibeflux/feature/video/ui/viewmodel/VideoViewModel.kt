@@ -47,9 +47,6 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
     val recentStreamUrls: StateFlow<List<String>> = settingsManager.recentStreamUrls
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recentlyPlayedVideos: StateFlow<List<VideoFile>> = dao.getRecentlyPlayedVideos()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val allPlaylists: StateFlow<List<Playlist>> = playlistDao.getAllPlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -169,24 +166,6 @@ class VideoViewModel(application: Application) : AndroidViewModel(application) {
     fun updatePlaybackProgress(id: Long, position: Long) {
         viewModelScope.launch {
             dao.updatePlaybackProgress(id, position, System.currentTimeMillis())
-        }
-    }
-
-    fun removeFromContinueWatching(video: VideoFile) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.clearFromContinueWatching(video.id)
-        }
-    }
-
-    fun restoreContinueWatching(videoId: Long, positionMs: Long, timestampMs: Long?) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.restoreContinueWatching(videoId, positionMs, timestampMs)
-        }
-    }
-
-    fun clearAllContinueWatching() {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.clearAllContinueWatching()
         }
     }
 

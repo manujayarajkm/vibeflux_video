@@ -11,7 +11,8 @@ data class DetectedFolder(
 data class VideoProgressSnapshot(
     val id: Long,
     val lastPlayedPositionMs: Long,
-    val lastPlayedTimestamp: Long?
+    val lastPlayedTimestamp: Long?,
+    val hasBeenOpened: Boolean
 )
 
 @Dao
@@ -26,11 +27,14 @@ interface VideoFileDao {
     @Query("SELECT * FROM video_files WHERE folderPath = :folderPath ORDER BY dateAddedMs DESC")
     fun getVideosByFolder(folderPath: String): Flow<List<VideoFile>>
 
-    @Query("SELECT * FROM video_files WHERE lastPlayedTimestamp IS NOT NULL ORDER BY lastPlayedTimestamp DESC LIMIT 10")
-    fun getRecentlyPlayedVideos(): Flow<List<VideoFile>>
-
     @Query("SELECT * FROM video_files WHERE id = :id LIMIT 1")
     fun getVideoById(id: Long): Flow<VideoFile?>
+
+    @Query("SELECT * FROM video_files WHERE id = :id LIMIT 1")
+    suspend fun getVideoByIdOnce(id: Long): VideoFile?
+
+    @Query("SELECT * FROM video_files WHERE uri = :uri OR filePath = :path LIMIT 1")
+    suspend fun getVideoByUriOrPath(uri: String, path: String): VideoFile?
 
     @Query("SELECT * FROM video_files WHERE displayName LIKE '%' || :query || '%' ORDER BY dateAddedMs DESC")
     fun searchVideos(query: String): Flow<List<VideoFile>>
@@ -38,29 +42,46 @@ interface VideoFileDao {
     @Query("SELECT DISTINCT folderPath FROM video_files")
     suspend fun getAllFolderPaths(): List<String>
 
-    @Query("UPDATE video_files SET lastPlayedPositionMs = :position, lastPlayedTimestamp = :timestamp WHERE id = :id")
+    @Query("UPDATE video_files SET lastPlayedPositionMs = :position, lastPlayedTimestamp = :timestamp, hasBeenOpened = 1 WHERE id = :id")
     suspend fun updatePlaybackProgress(id: Long, position: Long, timestamp: Long)
 
-    @Query("UPDATE video_files SET lastPlayedTimestamp = :timestamp WHERE id = :id")
+    @Query("UPDATE video_files SET lastPlayedTimestamp = :timestamp, hasBeenOpened = 1 WHERE id = :id")
     suspend fun markAsOpened(id: Long, timestamp: Long)
 
-    @Query("UPDATE video_files SET lastPlayedTimestamp = NULL, lastPlayedPositionMs = 0 WHERE id = :videoId")
-    suspend fun clearFromContinueWatching(videoId: Long)
-
-    @Query("UPDATE video_files SET lastPlayedTimestamp = NULL, lastPlayedPositionMs = 0 WHERE id IN (:videoIds)")
-    suspend fun clearFromContinueWatchingBatch(videoIds: List<Long>)
-
-    @Query("UPDATE video_files SET lastPlayedTimestamp = NULL, lastPlayedPositionMs = 0 WHERE lastPlayedTimestamp IS NOT NULL")
-    suspend fun clearAllContinueWatching()
-
-    @Query("UPDATE video_files SET lastPlayedPositionMs = :positionMs, lastPlayedTimestamp = :timestampMs WHERE id = :videoId")
-    suspend fun restoreContinueWatching(videoId: Long, positionMs: Long, timestampMs: Long?)
-
-    @Query("SELECT id, lastPlayedPositionMs, lastPlayedTimestamp FROM video_files")
+    @Query("SELECT id, lastPlayedPositionMs, lastPlayedTimestamp, hasBeenOpened FROM video_files")
     suspend fun getAllPlaybackProgress(): List<VideoProgressSnapshot>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVideos(videos: List<VideoFile>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertVideosIgnore(videos: List<VideoFile>): List<Long>
+
+    @Query(
+        """
+        UPDATE video_files
+        SET uri = :uri,
+            filePath = :filePath,
+            folderPath = :folderPath,
+            folderName = :folderName,
+            displayName = :displayName,
+            durationMs = :durationMs,
+            size = :size,
+            dateAddedMs = :dateAddedMs
+        WHERE id = :id
+        """
+    )
+    suspend fun updateVideoMetadata(
+        id: Long,
+        uri: String,
+        filePath: String,
+        folderPath: String,
+        folderName: String,
+        displayName: String,
+        durationMs: Long,
+        size: Long,
+        dateAddedMs: Long
+    )
 
     @Query("DELETE FROM video_files")
     suspend fun clearAll()
@@ -85,7 +106,22 @@ interface VideoFileDao {
         if (videos.isEmpty()) {
             clearAll()
         } else {
-            insertVideos(videos)
+            val insertResults = insertVideosIgnore(videos)
+            videos.forEachIndexed { index, video ->
+                if (insertResults[index] == -1L) {
+                    updateVideoMetadata(
+                        id = video.id,
+                        uri = video.uri,
+                        filePath = video.filePath,
+                        folderPath = video.folderPath,
+                        folderName = video.folderName,
+                        displayName = video.displayName,
+                        durationMs = video.durationMs,
+                        size = video.size,
+                        dateAddedMs = video.dateAddedMs
+                    )
+                }
+            }
             deleteRemovedVideos(videos.map { it.id })
         }
     }

@@ -382,6 +382,10 @@ class VideoPlayerController(private val context: Context) {
             val currentPos = player.currentPosition
             val playWhenReady = player.playWhenReady
             player.replaceMediaItem(player.currentMediaItemIndex, updatedItem)
+            if (currentPos > 0L) {
+                player.seekTo(currentPos)
+            }
+            player.playWhenReady = playWhenReady
             
             // Prefer the new language to auto-select it immediately
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()

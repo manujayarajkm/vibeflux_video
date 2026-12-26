@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 import java.util.*
 import kotlin.math.abs
 
-enum class HudType { BRIGHTNESS, VOLUME, SEEK }
+enum class ActiveGesture { NONE, BRIGHTNESS, VOLUME, SEEK }
 
 enum class VideoScaleMode(val label: String) {
     FIT("Fit to Screen"),
@@ -150,7 +150,6 @@ fun VideoPlayerScreen(
         if (!isInPiPMode) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
             isInPiPMode = info.isInPictureInPictureMode
@@ -191,6 +190,7 @@ fun VideoPlayerScreen(
     }
     
     val currentVideo by viewModel.currentVideo.collectAsState()
+    val latestCurrentVideo by rememberUpdatedState(currentVideo)
     val playlist by viewModel.playlist.collectAsState()
     val audioTracks by viewModel.audioTracks.collectAsState()
     val isAudioDisabled by viewModel.isAudioDisabled.collectAsState()
@@ -201,6 +201,17 @@ fun VideoPlayerScreen(
     var activeCues by remember { mutableStateOf<List<androidx.media3.common.text.Cue>>(emptyList()) }
 
     var isPlaying by remember { mutableStateOf(true) }
+    DisposableEffect(isPlaying) {
+        val window = activity?.window
+        if (isPlaying) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     var videoSize by remember { mutableStateOf(exoPlayer.videoSize) }
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
@@ -267,7 +278,7 @@ fun VideoPlayerScreen(
     }
     
     // HUD States
-    var activeHudType by remember { mutableStateOf<HudType?>(null) }
+    var activeGesture by remember { mutableStateOf(ActiveGesture.NONE) }
     var brightnessLevel by remember { mutableStateOf(activity?.window?.attributes?.screenBrightness?.coerceIn(0f, 1f) ?: 0.5f) }
     var volumeLevel by remember { 
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
@@ -285,19 +296,26 @@ fun VideoPlayerScreen(
 
 
 
-    // Handle Resume Notification (Auto-dismisses in 4 seconds with "Start Over" obsidian pill)
+    // Handle Resume Notification (Auto-dismisses in 4.5 seconds with "Start Over" obsidian pill)
     val resumePos by viewModel.resumePositionEvent.collectAsState()
     LaunchedEffect(resumePos) {
         if (resumePos != null) {
-            delay(4000L)
+            delay(4500L)
             viewModel.clearResumeEvent()
         }
     }
 
     // Lifecycle Observer (pauses on background/screen-off only when background audio is disabled and not in PiP)
-    DisposableEffect(lifecycleOwner, isInPiPMode, backgroundAudioEnabled) {
+    DisposableEffect(lifecycleOwner, exoPlayer, isInPiPMode, backgroundAudioEnabled) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
+                runCatching {
+                    if (exoPlayer.playbackState != Player.STATE_IDLE && exoPlayer.currentPosition > 0L) {
+                        latestCurrentVideo?.takeIf { it.id > 0L }?.let {
+                            viewModel.saveProgress(it.id, exoPlayer.currentPosition, force = false)
+                        }
+                    }
+                }
                 viewModel.onLifecyclePause(isInPiPMode)
             }
         }
@@ -369,8 +387,8 @@ fun VideoPlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            currentVideo?.let { viewModel.saveProgress(it.id, exoPlayer.currentPosition) }
             exoPlayer.removeListener(listener)
+            viewModel.stopAndClearPlayback()
         }
     }
 
@@ -428,8 +446,10 @@ fun VideoPlayerScreen(
         onBackgroundAudioChanged(backgroundAudioEnabled)
     }
 
-    DisposableEffect(viewModel) {
-        onRegisterStopPlayback { viewModel.pauseAndStopPlayback() }
+    DisposableEffect(viewModel, exoPlayer) {
+        onRegisterStopPlayback {
+            viewModel.pauseAndStopPlayback()
+        }
         onDispose {
             onPlayerPipStateChanged(false, Rational(16, 9))
             onRegisterStopPlayback(null)
@@ -456,10 +476,15 @@ fun VideoPlayerScreen(
         while (isPlaying) {
             delay(5000)
             try {
-                if (exoPlayer.playbackState != Player.STATE_IDLE && exoPlayer.currentPosition > 0) {
-                    currentVideo?.let {
-                        if (it.id > 0) {
-                            viewModel.saveProgress(it.id, exoPlayer.currentPosition)
+                if (exoPlayer.playbackState != Player.STATE_IDLE) {
+                    val posMs = exoPlayer.currentPosition
+                    val durMs = exoPlayer.duration
+                    val shouldSave = posMs > 1_000L || (durMs > 0L && posMs >= durMs - 5_000L)
+                    if (shouldSave) {
+                        latestCurrentVideo?.let {
+                            if (it.id > 0L) {
+                                viewModel.saveProgress(it.id, posMs)
+                            }
                         }
                     }
                 }
@@ -478,7 +503,7 @@ fun VideoPlayerScreen(
         handleExitPlayer()
     }
 
-    val isAnyHudVisible = activeHudType != null || aspectRatioHudText != null
+    val isAnyHudVisible = activeGesture != ActiveGesture.NONE || aspectRatioHudText != null
 
     Scaffold(
         snackbarHost = {
@@ -622,19 +647,19 @@ fun VideoPlayerScreen(
                                                 change.consume()
                                                 if (isHorizontalDrag) {
                                                     showControls = false
-                                                    activeHudType = HudType.SEEK
+                                                    activeGesture = ActiveGesture.SEEK
                                                     scrubPosDelta = (scrubPosDelta ?: 0L) + (dragAmount.x * 100).toLong()
                                                 } else if (isVerticalDrag) {
                                                     showControls = false
                                                     val delta = -dragAmount.y / h
                                                     if (start.x < w / 2f) {
-                                                        activeHudType = HudType.BRIGHTNESS
+                                                        activeGesture = ActiveGesture.BRIGHTNESS
                                                         brightnessLevel = (brightnessLevel + delta).coerceIn(0.01f, 1f)
                                                         activity?.window?.attributes = activity?.window?.attributes?.apply {
                                                             screenBrightness = brightnessLevel
                                                         }
                                                     } else {
-                                                        activeHudType = HudType.VOLUME
+                                                        activeGesture = ActiveGesture.VOLUME
                                                         volumeLevel = (volumeLevel + delta).coerceIn(0f, 1f)
                                                         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                                         audioManager.setStreamVolume(
@@ -654,7 +679,7 @@ fun VideoPlayerScreen(
                                             }
                                         } finally {
                                             scrubPosDelta = null
-                                            activeHudType = null
+                                            activeGesture = ActiveGesture.NONE
                                         }
                                     }
                                 }
@@ -748,7 +773,7 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                val isSeekHudVisible = activeHudType == HudType.SEEK && scrubPosDelta != null
+                val isSeekHudVisible = activeGesture == ActiveGesture.SEEK && scrubPosDelta != null
                 val seekHudAlpha by animateFloatAsState(
                     targetValue = if (isSeekHudVisible) 1f else 0f,
                     animationSpec = tween(durationMillis = if (isSeekHudVisible) 120 else 800),
@@ -882,14 +907,20 @@ fun VideoPlayerScreen(
                 }
 
 
-                val isLevelHudVisible = activeHudType == HudType.BRIGHTNESS || activeHudType == HudType.VOLUME
+                val isLevelHudVisible = activeGesture == ActiveGesture.BRIGHTNESS || activeGesture == ActiveGesture.VOLUME
+                var lastLevelGesture by remember { mutableStateOf(ActiveGesture.NONE) }
+                LaunchedEffect(activeGesture) {
+                    if (activeGesture == ActiveGesture.BRIGHTNESS || activeGesture == ActiveGesture.VOLUME) {
+                        lastLevelGesture = activeGesture
+                    }
+                }
                 val levelHudAlpha by animateFloatAsState(
                     targetValue = if (isLevelHudVisible) 1f else 0f,
                     animationSpec = tween(durationMillis = if (isLevelHudVisible) 120 else 800),
                     label = "LevelHudAlpha"
                 )
-                if (levelHudAlpha > 0.01f) {
-                    val isBrightness = activeHudType == HudType.BRIGHTNESS
+                if (levelHudAlpha > 0.01f && (lastLevelGesture == ActiveGesture.BRIGHTNESS || lastLevelGesture == ActiveGesture.VOLUME)) {
+                    val isBrightness = lastLevelGesture == ActiveGesture.BRIGHTNESS
                     val level = if (isBrightness) brightnessLevel else volumeLevel
                     val hudIcon = when {
                         isBrightness -> Icons.Rounded.BrightnessHigh
@@ -1091,39 +1122,13 @@ fun VideoPlayerScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // Dock Row 2: Left tools | Center transport | Right controls
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                // Dock Row 2: Center transport | Right controls
+                                Box(
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    // Left icon: Dedicated Audio Track selector
-                                    Box {
-                                        IconButton(
-                                            onClick = { showAudioTrackSheet = true },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Audiotrack,
-                                                contentDescription = "Audio Track",
-                                                tint = if (audioTracks.size > 1) DockCyan else Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        if (audioTracks.size > 1) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(top = 6.dp, end = 6.dp)
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(DockCyan)
-                                            )
-                                        }
-                                    }
-
                                     // Center transport: Prev, Rewind, Glowing Play/Pause, Forward, Next
                                     Row(
+                                        modifier = Modifier.align(Alignment.Center),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
@@ -1218,8 +1223,9 @@ fun VideoPlayerScreen(
                                         }
                                     }
 
-                                    // Right controls: Speed badge pill, CC/Subtitles, PiP, Aspect/Fullscreen
+                                    // Right controls: Speed badge pill, Audio Options, CC/Subtitles, PiP, Aspect/Fullscreen
                                     Row(
+                                        modifier = Modifier.align(Alignment.CenterEnd),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
@@ -1246,6 +1252,30 @@ fun VideoPlayerScreen(
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     style = TextStyle(fontFeatureSettings = "tnum")
+                                                )
+                                            }
+                                        }
+
+                                        Box {
+                                            IconButton(
+                                                onClick = { showAudioTrackSheet = true },
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Audiotrack,
+                                                    contentDescription = "Audio Track",
+                                                    tint = if (audioTracks.size > 1) DockCyan else Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            if (audioTracks.size > 1) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 6.dp, end = 6.dp)
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(DockCyan)
                                                 )
                                             }
                                         }
@@ -1342,7 +1372,18 @@ fun VideoPlayerScreen(
                                         val isCurrent = item.id == currentVideo?.id
                                         Surface(
                                             onClick = {
-                                                currentVideo?.let { viewModel.saveProgress(it.id, exoPlayer.currentPosition) }
+                                                runCatching {
+                                                    if (exoPlayer.playbackState != Player.STATE_IDLE) {
+                                                        val posMs = exoPlayer.currentPosition
+                                                        val durMs = exoPlayer.duration
+                                                        val shouldSave = posMs > 1_000L || (durMs > 0L && posMs >= durMs - 5_000L)
+                                                        if (shouldSave) {
+                                                            latestCurrentVideo?.takeIf { it.id > 0L }?.let {
+                                                                viewModel.saveProgress(it.id, posMs)
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 exoPlayer.seekTo(index, 0L)
                                                 showQueueSheet = false
                                             },
@@ -1482,7 +1523,7 @@ fun VideoPlayerScreen(
 
                 val activePreviewPos: Long? = when {
                     isScrubbing -> scrubPreviewPos
-                    activeHudType == HudType.SEEK && scrubPosDelta != null ->
+                    activeGesture == ActiveGesture.SEEK && scrubPosDelta != null ->
                         (exoPlayer.currentPosition + (scrubPosDelta ?: 0L)).coerceIn(0L, duration.coerceAtLeast(0L))
                     seekActionPreviewPos != null -> seekActionPreviewPos
                     else -> null
@@ -1535,8 +1576,8 @@ fun VideoPlayerScreen(
                     resumePos?.let { pos ->
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = ObsidianSurface.copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, ObsidianOutline),
+                            color = Color(0xFF0D1519).copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, Color(0xFF1E2C33)),
                             shadowElevation = 10.dp
                         ) {
                             Row(
@@ -1562,7 +1603,7 @@ fun VideoPlayerScreen(
                                 ) {
                                     Text(
                                         text = "Start Over",
-                                        color = ObsidianPrimary,
+                                        color = Color(0xFF22D3EE),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )

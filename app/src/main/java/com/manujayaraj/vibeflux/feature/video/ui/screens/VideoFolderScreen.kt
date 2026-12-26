@@ -8,13 +8,13 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,10 +30,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,12 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import coil.decode.VideoFrameDecoder
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.request.videoFrameMillis
-import coil.size.Precision
 import com.manujayaraj.vibeflux.R
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFile
 import com.manujayaraj.vibeflux.feature.video.data.db.VideoFolder
@@ -76,7 +70,6 @@ fun VideoFolderScreen(
     viewModel: VideoViewModel = viewModel()
 ) {
     val folders by viewModel.allFolders.collectAsState()
-    val recentlyPlayed by viewModel.recentlyPlayedVideos.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val isGridView by viewModel.isGridView.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
@@ -118,7 +111,6 @@ fun VideoFolderScreen(
     val isMultiSelect = isSelectionMode || selectedFolderPaths.isNotEmpty()
     var showBatchDeleteFoldersDialog by remember { mutableStateOf(false) }
     var pendingDeleteFolderVideos by remember { mutableStateOf<List<VideoFile>>(emptyList()) }
-    var showClearContinueWatchingDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -252,16 +244,17 @@ fun VideoFolderScreen(
                                     .size(34.dp)
                                     .shadow(10.dp, RoundedCornerShape(10.dp), spotColor = Color(0xFF06B6D4), ambientColor = Color(0xFF06B6D4))
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0D323A))
-                                    .border(1.dp, Color(0xFF06B6D4), RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF0D1519))
+                                    .border(1.dp, Color(0xFF06B6D4).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                     .clickable { onBackClick() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = "VibeFlux",
-                                    tint = Color(0xFF06B6D4),
-                                    modifier = Modifier.size(20.dp)
+                                Image(
+                                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                                    contentDescription = "VibeFlux Logo",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .scale(1.45f)
                                 )
                             }
 
@@ -464,33 +457,6 @@ fun VideoFolderScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (searchQuery.isBlank() && recentlyPlayed.isNotEmpty()) {
-                                    item(span = { GridItemSpan(2) }) {
-                                        ContinueWatchingSection(
-                                            videos = recentlyPlayed,
-                                            onVideoClick = onVideoClick,
-                                            onClearAllClick = { showClearContinueWatchingDialog = true },
-                                            onRemoveClick = { video ->
-                                                viewModel.removeFromContinueWatching(video)
-                                                scope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    val result = snackbarHostState.showSnackbar(
-                                                        message = "Removed \"${video.displayName}\"",
-                                                        actionLabel = "Undo",
-                                                        duration = SnackbarDuration.Short
-                                                    )
-                                                    if (result == SnackbarResult.ActionPerformed) {
-                                                        viewModel.restoreContinueWatching(
-                                                            video.id,
-                                                            video.lastPlayedPositionMs,
-                                                            video.lastPlayedTimestamp
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
                                 if (searchQuery.isNotBlank() && searchResults.isNotEmpty()) {
                                     item(span = { GridItemSpan(2) }) {
                                         Text(
@@ -542,33 +508,6 @@ fun VideoFolderScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (searchQuery.isBlank() && recentlyPlayed.isNotEmpty()) {
-                                    item {
-                                        ContinueWatchingSection(
-                                            videos = recentlyPlayed,
-                                            onVideoClick = onVideoClick,
-                                            onClearAllClick = { showClearContinueWatchingDialog = true },
-                                            onRemoveClick = { video ->
-                                                viewModel.removeFromContinueWatching(video)
-                                                scope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    val result = snackbarHostState.showSnackbar(
-                                                        message = "Removed \"${video.displayName}\"",
-                                                        actionLabel = "Undo",
-                                                        duration = SnackbarDuration.Short
-                                                    )
-                                                    if (result == SnackbarResult.ActionPerformed) {
-                                                        viewModel.restoreContinueWatching(
-                                                            video.id,
-                                                            video.lastPlayedPositionMs,
-                                                            video.lastPlayedTimestamp
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
                                 if (searchQuery.isNotBlank() && searchResults.isNotEmpty()) {
                                     item {
                                         Text(
@@ -650,44 +589,6 @@ fun VideoFolderScreen(
                     }
                 }
             }
-        }
-
-        if (showClearContinueWatchingDialog) {
-            AlertDialog(
-                onDismissRequest = { showClearContinueWatchingDialog = false },
-                containerColor = Color(0xFF0D1519),
-                shape = RoundedCornerShape(16.dp),
-                title = {
-                    Text(
-                        text = "Clear Continue Watching?",
-                        color = Color(0xFFF1F5F9),
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Text(
-                        text = "This will clear your recent playback history. Your video files will not be deleted.",
-                        color = Color(0xFF8598A4)
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            viewModel.clearAllContinueWatching()
-                            showClearContinueWatchingDialog = false
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("Clear All", color = Color.Black, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showClearContinueWatchingDialog = false }) {
-                        Text("Cancel", color = Color(0xFF8598A4))
-                    }
-                }
-            )
         }
 
         if (showBatchDeleteFoldersDialog && selectedFolderPaths.isNotEmpty()) {
@@ -963,164 +864,6 @@ fun FolderItem(
 }
 
 @Composable
-fun ContinueWatchingSection(
-    videos: List<VideoFile>,
-    onVideoClick: (VideoFile) -> Unit,
-    onClearAllClick: () -> Unit = {},
-    onRemoveClick: (VideoFile) -> Unit = {}
-) {
-    val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "CONTINUE WATCHING",
-                color = ObsidianOnSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp
-            )
-            Surface(
-                onClick = onClearAllClick,
-                shape = RoundedCornerShape(50),
-                color = Color(0xFF151D22),
-                border = BorderStroke(1.dp, Color(0xFF243038))
-            ) {
-                Text(
-                    text = "Clear All",
-                    color = Color(0xFF8598A4),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(
-                items = videos,
-                key = { it.id },
-                contentType = { "video_item" }
-            ) { video ->
-                val hasProgress = video.durationMs > 0L && video.lastPlayedPositionMs > 0L
-                val progress = if (hasProgress) {
-                    (video.lastPlayedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                val isWatched = hasProgress && progress >= 0.95f
-                val cacheKey = "thumb_${video.id}_${video.size}"
-                val imageRequest = remember(video.id, video.size) {
-                    ImageRequest.Builder(context)
-                        .data(video.uri)
-                        .memoryCacheKey(cacheKey)
-                        .diskCacheKey(cacheKey)
-                        .placeholderMemoryCacheKey(cacheKey)
-                        .videoFrameMillis(video.lastPlayedPositionMs.coerceAtLeast(1000L))
-                        .decoderFactory(VideoFrameDecoder.Factory())
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .precision(Precision.INEXACT)
-                        .crossfade(false)
-                        .size(480, 270)
-                        .build()
-                }
-                Surface(
-                    onClick = { onVideoClick(video) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianSurface,
-                    border = BorderStroke(1.dp, ObsidianOutline),
-                    modifier = Modifier.width(176.dp)
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(98.dp)
-                                .background(ObsidianBackground)
-                        ) {
-                            AsyncImage(
-                                model = imageRequest,
-                                contentDescription = video.displayName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            if (video.lastPlayedTimestamp == null &&
-                                (System.currentTimeMillis() - video.dateAddedMs) <= 172_800_000L
-                            ) {
-                                NewVideoBadge(
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(6.dp)
-                                )
-                            }
-                            if (isWatched) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Watched",
-                                    tint = Color(0xFF06B6D4),
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 8.dp, end = 34.dp)
-                                        .size(16.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .clickable { onRemoveClick(video) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove from Continue Watching",
-                                    tint = Color(0xFFF1F5F9),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            if (hasProgress) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .fillMaxWidth()
-                                        .height(3.dp)
-                                        .background(Color.Black.copy(alpha = 0.55f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(if (isWatched) 1f else progress)
-                                            .fillMaxHeight()
-                                            .background(Color(0xFF06B6D4))
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = video.displayName,
-                            color = ObsidianOnSurface,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SearchVideoResultCard(
     video: VideoFile,
     onClick: () -> Unit
@@ -1162,9 +905,7 @@ private fun SearchVideoResultCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (video.lastPlayedTimestamp == null &&
-                (System.currentTimeMillis() - video.dateAddedMs) <= 172_800_000L
-            ) {
+            if (video.isNew()) {
                 NewVideoBadge()
             }
         }

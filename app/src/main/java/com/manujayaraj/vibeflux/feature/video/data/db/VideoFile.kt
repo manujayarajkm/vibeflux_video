@@ -24,10 +24,11 @@ data class VideoFile(
     val size: Long,
     val dateAddedMs: Long,
     val lastPlayedPositionMs: Long = 0,
-    val lastPlayedTimestamp: Long? = null
+    val lastPlayedTimestamp: Long? = null,
+    val hasBeenOpened: Boolean = false
 ) {
     fun isNew(): Boolean {
-        return (System.currentTimeMillis() - dateAddedMs) <= 86_400_000L
+        return !hasBeenOpened && (System.currentTimeMillis() - dateAddedMs) <= 172_800_000L
     }
 
     fun getSanitizedFolderPath(): String {

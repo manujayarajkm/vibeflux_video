@@ -111,7 +111,8 @@ class VideoMediaScannerRepository(
                         size = cursor.getLong(sizeCol),
                         dateAddedMs = cursor.getLong(dateCol) * 1000L,
                         lastPlayedPositionMs = savedProgress?.lastPlayedPositionMs ?: 0L,
-                        lastPlayedTimestamp = savedProgress?.lastPlayedTimestamp
+                        lastPlayedTimestamp = savedProgress?.lastPlayedTimestamp,
+                        hasBeenOpened = savedProgress?.hasBeenOpened ?: false
                     ))
                 }
             }
